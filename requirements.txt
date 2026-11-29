@@ -1,0 +1,5 @@
+flet>=1.1.4
+tplinkrouterc6u
+pycryptodome
+qrcode
+requests

@@ -1,2 +1,31 @@
-# smart-router-
-is a Python/Flet mobile and desktop utility app designed to manage and monitor a TP-Link router through tplinkrouterc6u, with a focus on traffic priority controls, live bandwidth tracking, and lightweight Android APK builds.
+# مدير الراوتر الذكي (Smart Router Manager)
+
+## الملفات
+| الملف | وظيفته |
+|---|---|
+| `main.py` | نقطة التشغيل فقط |
+| `ui.py` | الواجهة وكل الشاشات |
+| `router_drivers.py` | محركات الراوتر (TP-Link + الوضع العام) |
+| `storage.py` | الإعدادات والخزنة المشفرة |
+| `strings.py` | كل النصوص (عربي / إنجليزي) |
+| `pyproject.toml` | إعدادات بناء الـ APK |
+| `assets/icon.png` | أيقونة التطبيق |
+
+احذف `router_app.py` القديم (كان نسخة مطابقة تماماً من `main.py`).
+
+## التشغيل للتجربة على الكمبيوتر
+```
+pip install -r requirements.txt
+flet run
+```
+
+## بناء الـ APK
+```
+pip install flet-cli
+flet build apk
+```
+الملف الناتج في مجلد `build/apk`.
+
+## بياناتك القديمة
+- `devices_db.json`: بيتنقل تلقائياً ويتنظف (باسوردات الواي فاي القديمة بتتمسح من الملف).
+- الخزنة القديمة: التطبيق هيعرض شاشة "ترقية الخزنة"، اختار باسورد رئيسي وبياناتك هتتنقل لخزنة مشفرة أقوى.

@@ -1,0 +1,23 @@
+[project]
+name = "smart-router-manager"
+version = "2.0.0"
+description = "مدير الراوتر الذكي - Smart Router Manager"
+requires-python = ">=3.10"
+dependencies = [
+    "flet>=1.1.4",
+    "tplinkrouterc6u",
+    "pycryptodome",
+    "qrcode",
+    "requests",
+]
+
+[tool.flet]
+org = "com.smartrouter"
+product = "Smart Router Manager"
+company = ""
+copyright = ""
+
+[tool.flet.android.permission]
+"android.permission.INTERNET" = true
+"android.permission.ACCESS_NETWORK_STATE" = true
+"android.permission.ACCESS_WIFI_STATE" = true
