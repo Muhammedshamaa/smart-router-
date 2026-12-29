@@ -1,0 +1,208 @@
+import React, { useState } from 'react';
+import { Copy, QrCode, Wifi } from 'lucide-react';
+import {
+  COLORS,
+  NeoButton,
+  NeoCard,
+  NeoField,
+  NeoSwitch,
+  SectionTitle,
+} from './NeoUI';
+import type { UnifiedStatus, WifiBand } from '../routerDrivers';
+import { generateWifiQrDataUrl } from '../qr';
+import type { TranslationKey } from '../strings';
+
+interface WifiTabProps {
+  status: UnifiedStatus | null;
+  supportsWifi: boolean;
+  savedSsids: { '2g'?: string; '5g'?: string };
+  busy: boolean;
+  t: (key: TranslationKey, params?: Record<string, string | number>) => string;
+  onToggleWifi: (band: WifiBand, next: boolean) => void;
+  onSaveSsid: (band: WifiBand, ssid: string) => void;
+  onCopy: (value: string, label?: string) => void;
+  onError: (msg: string) => void;
+}
+
+export function WifiTab({
+  status,
+  supportsWifi,
+  savedSsids,
+  busy,
+  t,
+  onToggleWifi,
+  onSaveSsid,
+  onCopy,
+  onError,
+}: WifiTabProps) {
+  const [band, setBand] = useState<WifiBand>('2g');
+  const [ssid, setSsid] = useState(savedSsids['2g'] ?? '');
+  const [ssidError, setSsidError] = useState('');
+  const [password, setPassword] = useState('');
+  const [hidden, setHidden] = useState(false);
+  const [qrResult, setQrResult] = useState<{
+    dataUrl: string;
+    ssid: string;
+    password: string;
+  } | null>(null);
+
+  const handleBandChange = (nextBand: WifiBand) => {
+    setBand(nextBand);
+    setSsid(savedSsids[nextBand] ?? '');
+    setPassword('');
+    setSsidError('');
+    setQrResult(null);
+  };
+
+  const handleGenerate = async () => {
+    const trimmed = ssid.trim();
+    if (!trimmed) {
+      setSsidError(t('ssid_required'));
+      return;
+    }
+    setSsidError('');
+    try {
+      const dataUrl = await generateWifiQrDataUrl(trimmed, password, hidden);
+      onSaveSsid(band, trimmed);
+      setQrResult({ dataUrl, ssid: trimmed, password });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      onError(`${t('err_other')}\n${msg}`);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-3">
+      {supportsWifi && status ? (
+        <NeoCard bg={COLORS.YELLOW}>
+          <div className="flex flex-col gap-2.5">
+            <SectionTitle icon={<Wifi size={18} />} text={t('wifi_toggle_title')} bg={COLORS.MINT} />
+            <div className="flex items-center justify-between gap-3 py-1">
+              <span className="text-[14px] font-semibold text-[#232323] flex-1">
+                {t('wifi_2g')}
+              </span>
+              <NeoSwitch
+                checked={status.wifi_2g_enable}
+                disabled={busy}
+                onChange={(next) => onToggleWifi('2g', next)}
+              />
+            </div>
+            <div className="flex items-center justify-between gap-3 py-1">
+              <span className="text-[14px] font-semibold text-[#232323] flex-1">
+                {t('wifi_5g')}
+              </span>
+              <NeoSwitch
+                checked={status.wifi_5g_enable}
+                disabled={busy}
+                onChange={(next) => onToggleWifi('5g', next)}
+              />
+            </div>
+          </div>
+        </NeoCard>
+      ) : (
+        <NeoCard bg={COLORS.YELLOW}>
+          <p className="text-[13px] text-[#232323] leading-relaxed">{t('wifi_unsupported')}</p>
+        </NeoCard>
+      )}
+
+      <NeoCard bg={COLORS.WHITE}>
+        <div className="flex flex-col gap-3">
+          <SectionTitle icon={<QrCode size={18} />} text={t('qr_title')} bg={COLORS.SKY} />
+          <p className="text-[12px] text-[#5A5A5A]">{t('qr_help')}</p>
+
+          <div className="grid grid-cols-2 border-2 border-[#232323] rounded-[14px] overflow-hidden bg-white">
+            {(['2g', '5g'] as WifiBand[]).map((b, idx) => {
+              const active = band === b;
+              return (
+                <button
+                  key={b}
+                  type="button"
+                  onClick={() => handleBandChange(b)}
+                  style={{ backgroundColor: active ? COLORS.YELLOW : COLORS.WHITE }}
+                  className={`py-2.5 text-[13px] font-bold text-[#232323] cursor-pointer ${
+                    idx === 0 ? 'border-e-2 border-[#232323]' : ''
+                  }`}
+                >
+                  {b === '2g' ? '2.4GHz' : '5GHz'}
+                </button>
+              );
+            })}
+          </div>
+
+          <NeoField
+            label={t('ssid_label')}
+            value={ssid}
+            onChange={(v) => {
+              setSsid(v);
+              setSsidError('');
+              setQrResult(null);
+            }}
+            error={ssidError}
+          />
+
+          <NeoField
+            label={t('wifi_password')}
+            value={password}
+            onChange={(v) => {
+              setPassword(v);
+              setQrResult(null);
+            }}
+            type="password"
+            showLabel={t('show_password')}
+            hideLabel={t('hide_password')}
+          />
+
+          <div className="flex items-center justify-between gap-3 py-0.5">
+            <span className="text-[14px] font-semibold text-[#232323] flex-1">
+              {t('hidden_network')}
+            </span>
+            <NeoSwitch
+              checked={hidden}
+              activeColor={COLORS.CORAL}
+              onChange={(next) => {
+                setHidden(next);
+                setQrResult(null);
+              }}
+            />
+          </div>
+
+          <NeoButton
+            bg={COLORS.MINT}
+            icon={<QrCode size={18} />}
+            onClick={() => void handleGenerate()}
+            fullWidth
+          >
+            {t('gen_qr')}
+          </NeoButton>
+
+          {qrResult && (
+            <div className="flex flex-col items-center gap-2.5 pt-2">
+              <p className="text-[13px] font-bold text-[#232323] text-center">
+                {t('scan_qr')}
+              </p>
+              <div className="bg-white p-2.5 rounded-[14px] border-2 border-[#232323]">
+                <img
+                  src={qrResult.dataUrl}
+                  alt={qrResult.ssid}
+                  className="w-[230px] h-[230px] object-contain block"
+                />
+              </div>
+              <p className="text-[13px] text-[#5A5A5A]">{qrResult.ssid}</p>
+              {qrResult.password && (
+                <NeoButton
+                  bg={COLORS.WHITE}
+                  icon={<Copy size={18} />}
+                  onClick={() => onCopy(qrResult.password, t('wifi_password'))}
+                >
+                  {t('copy_password')}
+                </NeoButton>
+              )}
+            </div>
+          )}
+
+          <p className="text-[11px] text-[#5A5A5A]">{t('qr_privacy')}</p>
+        </div>
+      </NeoCard>
+    </div>
+  );
+}

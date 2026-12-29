@@ -1,0 +1,5 @@
+{
+  "name": "Smart Router Manager",
+  "description": "مدير الراوتر الذكي - Control your router, connected devices, Wi-Fi QR sharing, DSL diagnostics, and encrypted ISP credentials vault.",
+  "requestFramePermissions": []
+}
