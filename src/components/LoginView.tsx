@@ -46,9 +46,8 @@ export function LoginView({
           <IconBadge bg={COLORS.SKY} sizeClass="p-4">
             <Router size={44} strokeWidth={2.2} />
           </IconBadge>
-          <h1 className="text-[21px] font-bold text-[#232323]">{t('app_title')}</h1>
-          <p className="text-[13px] text-[#232323]">{t('login_sub')}</p>
-
+          <h1 className="text-[21px] font-bold text-[#14213d]">{t('app_title')}</h1>
+          <p className="text-[13px] text-[#14213d]">{t('login_sub')}</p>
         </div>
       </NeoCard>
 
@@ -58,7 +57,7 @@ export function LoginView({
           <NeoField label={t('router_url')} value={url} onChange={setUrl} inputMode="url" />
           {adminUrl ? (
             <a href={adminUrl} target="_blank" rel="noopener noreferrer"
-              className="neo-btn bg-[#4CC9F0] flex items-center justify-center">
+              className="neo-btn bg-sky-200/70 flex items-center justify-center">
               {t('open_router_page')}
             </a>
           ) : <p role="alert">{t('local_error')}</p>}
@@ -75,7 +74,7 @@ export function LoginView({
           }}
         >
           <div className="w-full">
-            <label className="block text-[12px] font-bold text-[#232323] mb-1 px-0.5">
+            <label className="block text-[12px] font-bold text-[#14213d] mb-1 px-0.5">
               {t('router_brand')}
             </label>
             <select aria-label={t('router_brand')}

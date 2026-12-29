@@ -55,7 +55,7 @@ export function LineTab({
     if (dslError) {
       return (
         <NeoCard bg={COLORS.WHITE}>
-          <p className="text-[13px] text-[#EF476F] font-semibold">{dslError}</p>
+          <p className="text-[13px] text-[#c81e45] font-semibold">{dslError}</p>
         </NeoCard>
       );
     }
@@ -64,13 +64,13 @@ export function LineTab({
         return (
           <NeoCard bg={COLORS.YELLOW}>
             <div className="flex flex-col gap-2.5">
-              <p className="text-[13px] text-[#232323]">{t('line_unsupported')}</p>
+              <p className="text-[13px] text-[#14213d]">{t('line_unsupported')}</p>
               {safeHttpUrl(routerUrl) && (
                 <a
                   href={safeHttpUrl(routerUrl)!}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="neo-btn inline-flex items-center justify-center gap-2 px-3.5 py-2.5 bg-white text-[#232323] w-full"
+                  className="neo-btn inline-flex items-center justify-center gap-2 px-3.5 py-2.5 bg-white/60 text-[#14213d] w-full"
                 >
                   <ExternalLink size={18} />
                   <span>{t('open_router_page')}</span>
@@ -115,7 +115,7 @@ export function LineTab({
         <NeoCard bg={COLORS.WHITE}>
           <div className="flex flex-col gap-2.5">
             <SectionTitle icon={<Cable size={18} />} text={title} bg={COLORS.YELLOW} />
-            <div className="flex items-center gap-2 text-[13px] font-semibold text-[#232323]">
+            <div className="flex items-center gap-2 text-[13px] font-semibold text-[#14213d]">
               <ArrowDown size={19} color={COLORS.MINT} className="shrink-0" />
               <span>
                 {t('down_speed')}
@@ -123,7 +123,7 @@ export function LineTab({
                 {downMax})
               </span>
             </div>
-            <div className="flex items-center gap-2 text-[13px] font-semibold text-[#232323]">
+            <div className="flex items-center gap-2 text-[13px] font-semibold text-[#14213d]">
               <ArrowUp size={19} color={COLORS.SKY} className="shrink-0" />
               <span>
                 {t('up_speed')}
@@ -131,20 +131,20 @@ export function LineTab({
                 {upMax})
               </span>
             </div>
-            <hr className="border-t border-[#232323]" />
-            <div className="flex items-center gap-2 text-[12px] font-semibold text-[#232323]">
+            <hr className="border-t border-[#14213d]/12" />
+            <div className="flex items-center gap-2 text-[12px] font-semibold text-[#14213d]">
               <Activity size={18} className="shrink-0" />
               <span>
                 {t('snr_lbl')}↓ {snrD} dB | ↑ {snrU} dB
               </span>
             </div>
-            <div className="flex items-center gap-2 text-[12px] font-semibold text-[#232323]">
+            <div className="flex items-center gap-2 text-[12px] font-semibold text-[#14213d]">
               <Gauge size={18} className="shrink-0" />
               <span>
                 {t('att_lbl')}↓ {attD} dB | ↑ {attU} dB
               </span>
             </div>
-            <div className="flex items-center gap-2 text-[12px] font-semibold text-[#5A5A5A]">
+            <div className="flex items-center gap-2 text-[12px] font-semibold text-[#4a5b73]">
               <Clock size={18} className="shrink-0" />
               <span>
                 {t('uptime_lbl')}
@@ -155,7 +155,7 @@ export function LineTab({
         </NeoCard>
 
         <NeoCard bg={diagBg}>
-          <div className="flex items-center gap-2.5 text-[14px] font-semibold text-[#232323]">
+          <div className="flex items-center gap-2.5 text-[14px] font-semibold text-[#14213d]">
             <DiagIcon size={20} className="shrink-0" />
             <span>{diagMsg}</span>
           </div>
@@ -171,7 +171,7 @@ export function LineTab({
           <div className="flex flex-col gap-2">
             <SectionTitle icon={<Globe size={18} />} text={t('conn_info')} bg={COLORS.SKY} />
             <div className="flex items-center justify-between gap-2">
-              <p className="text-[14px] font-semibold text-[#232323] select-all flex-1 min-w-0 truncate">
+              <p className="text-[14px] font-semibold text-[#14213d] select-all flex-1 min-w-0 truncate">
                 {t('wan_ip')}
                 <span dir="ltr">{wan}</span>
               </p>
@@ -184,7 +184,7 @@ export function LineTab({
                 <Copy size={18} color={COLORS.INK} />
               </button>
             </div>
-            <p className="text-[13px] text-[#5A5A5A] select-all">
+            <p className="text-[13px] text-[#4a5b73] select-all">
               {t('dns_servers')}
               <span dir="ltr">{dns}</span>
             </p>
@@ -197,7 +197,7 @@ export function LineTab({
       <NeoCard bg={COLORS.WHITE}>
         <div className="flex flex-col gap-2.5">
           <SectionTitle icon={<Shield size={18} />} text={t('dns_title')} bg={COLORS.MINT} />
-          <p className="text-[12px] text-[#5A5A5A]">{t('dns_help')}</p>
+          <p className="text-[12px] text-[#4a5b73]">{t('dns_help')}</p>
           {DNS_PRESETS.map((preset) => (
             <NeoCard
               key={preset.addr}
@@ -207,10 +207,10 @@ export function LineTab({
             >
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <p className="text-[14px] font-bold text-[#232323]">
+                  <p className="text-[14px] font-bold text-[#14213d]">
                     {preset.isKey ? t(preset.name as TranslationKey) : preset.name}
                   </p>
-                  <p className="text-[13px] text-[#5A5A5A]" dir="ltr">
+                  <p className="text-[13px] text-[#4a5b73]" dir="ltr">
                     {preset.addr}
                   </p>
                 </div>

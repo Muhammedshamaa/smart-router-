@@ -308,7 +308,7 @@ export function VaultTab({
             }}
           >
             <SectionTitle icon={<Lock size={18} />} text={t('vault_title')} bg={COLORS.PURPLE} />
-            <p className="text-[13px] text-[#232323]">{t('vault_pass_short_8')}</p>
+            <p className="text-[13px] text-[#14213d]">{t('vault_pass_short_8')}</p>
             <NeoField
               label={t('vault_master')}
               value={pw1}
@@ -332,7 +332,7 @@ export function VaultTab({
               hideLabel={t('hide_password')}
               onEnter={() => void handleCreate()}
             />
-            {err && <p className="text-[13px] font-bold text-[#EF476F]">{err}</p>}
+            {err && <p className="text-[13px] font-bold text-[#c81e45]">{err}</p>}
             <NeoButton
               type="submit"
               bg={COLORS.MINT}
@@ -351,7 +351,7 @@ export function VaultTab({
             >
               {t('vault_import')}
             </NeoButton>
-            <p className="text-[12px] text-[#5A5A5A]">{t('vault_warn_forget')}</p>
+            <p className="text-[12px] text-[#4a5b73]">{t('vault_warn_forget')}</p>
           </form>
           {legacy && <button disabled={working} onClick={askReset}>{t('erase_legacy')}</button>}
         </NeoCard>
@@ -372,7 +372,7 @@ export function VaultTab({
             }}
           >
             <SectionTitle icon={<Lock size={18} />} text={t('vault_title')} bg={COLORS.PURPLE} />
-            <p className="text-[13px] text-[#232323]">{t('vault_locked_info')}</p>
+            <p className="text-[13px] text-[#14213d]">{t('vault_locked_info')}</p>
             <NeoField
               label={t('vault_master')}
               value={pw1}
@@ -385,7 +385,7 @@ export function VaultTab({
               hideLabel={t('hide_password')}
               onEnter={() => void handleUnlock()}
             />
-            {err && <p className="text-[13px] font-bold text-[#EF476F]">{err}</p>}
+            {err && <p className="text-[13px] font-bold text-[#c81e45]">{err}</p>}
             <NeoButton
               type="submit"
               bg={COLORS.MINT}
@@ -410,7 +410,7 @@ export function VaultTab({
           type="button"
           disabled={working}
           onClick={askReset}
-          className="text-[14px] font-bold text-[#EF476F] py-2 cursor-pointer hover:underline"
+          className="text-[14px] font-bold text-[#c81e45] py-2 cursor-pointer hover:underline"
         >
           {t('vault_forgot')}
         </button>
@@ -423,7 +423,7 @@ export function VaultTab({
       <NeoCard bg={COLORS.PURPLE}>
         <div className="flex flex-col gap-3">
           <SectionTitle icon={<LockOpen size={18} />} text={t('vault_title')} bg={COLORS.PURPLE} />
-          <p className="text-[12px] text-[#232323]/80">{t('vault_sub')}</p>
+          <p className="text-[12px] text-[#14213d]/80">{t('vault_sub')}</p>
 
           <div className="flex items-end gap-1.5">
             <div className="flex-1 min-w-0">
@@ -561,7 +561,7 @@ export function VaultTab({
           hideLabel={t('hide_password')}
           onEnter={() => void handleChangePassword()}
         />
-        {changeErr && <p className="text-[13px] font-bold text-[#EF476F]">{changeErr}</p>}
+        {changeErr && <p className="text-[13px] font-bold text-[#c81e45]">{changeErr}</p>}
         <NeoButton
           bg={COLORS.MINT}
           icon={<CheckCircle2 size={18} />}

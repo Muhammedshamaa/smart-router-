@@ -525,22 +525,27 @@ export function App() {
   const hasCaps = router ? router.capabilities.size > 0 : false;
 
   return (
-    <div className="min-h-full bg-[#FFF8E7] flex justify-center">
-      <div className="w-full max-w-[440px] min-h-screen flex flex-col bg-[#FFF8E7] relative">
-        {/* Header */}
-        <header className="px-3.5 py-2 flex items-center justify-between gap-2 sticky top-0 z-30 bg-[#FFF8E7]">
+    <div className="min-h-screen glass-backdrop flex justify-center">
+      {/* Subtle blurred light orbs behind the frosted glass UI */}
+      <div aria-hidden="true" className="glass-orb glass-orb-1" />
+      <div aria-hidden="true" className="glass-orb glass-orb-2" />
+      <div aria-hidden="true" className="glass-orb glass-orb-3" />
+
+      <div className="w-full max-w-[460px] min-h-screen flex flex-col relative z-10">
+        {/* Frosted Sticky Header */}
+        <header className="glass-header px-4 py-2.5 flex items-center justify-between gap-2 sticky top-0 z-30">
           <div className="flex items-center gap-2.5 flex-1 min-w-0">
             <IconBadge bg={COLORS.SKY} sizeClass="p-1.5">
               <Router size={20} strokeWidth={2.2} />
             </IconBadge>
-            <span className="text-[17px] font-bold text-[#232323] truncate">
+            <span className="text-[17px] font-bold text-[#14213d] truncate">
               {router?.simulated ? t('sim_badge') : t('app_title')}
             </span>
           </div>
           <button
             type="button"
             onClick={handleToggleLang}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[12px] border-2 border-[#232323] text-[13px] font-bold text-[#232323] bg-transparent hover:bg-black/5 cursor-pointer shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[14px] border border-white/85 bg-white/50 backdrop-blur-md text-[13px] font-bold text-[#14213d] hover:bg-white/70 shadow-[0_4px_12px_-6px_rgba(20,40,74,0.2)] cursor-pointer shrink-0 transition-colors"
           >
             <Globe size={16} />
             <span>{t('lang_btn')}</span>
@@ -550,12 +555,12 @@ export function App() {
         {/* Progress Bar */}
         <div className="h-[3px] w-full overflow-hidden bg-transparent shrink-0">
           {isBusy && (
-            <div className="h-full w-2/5 bg-[#232323] animate-progress-indeterminate" />
+            <div className="h-full w-2/5 bg-[#0a58b8]/80 rounded-full animate-progress-indeterminate" />
           )}
         </div>
 
         {/* Main Scrollable Body */}
-        <main className={`flex-1 px-3.5 pt-2 ${router ? 'pb-24' : 'pb-8'}`}>
+        <main className={`flex-1 px-4 pt-3 ${router ? 'pb-28' : 'pb-10'}`}>
           {!router ? (
             <LoginView
               initialBrand={db.last.brand}
@@ -565,15 +570,15 @@ export function App() {
             />
           ) : loadingTab ? (
             <div className="flex items-center justify-center py-16">
-              <div className="w-10 h-10 rounded-full border-4 border-[#232323]/20 border-t-[#232323] animate-spin" />
+              <div className="w-10 h-10 rounded-full border-4 border-white/60 border-t-[#0a58b8] animate-spin shadow-[0_4px_12px_rgba(20,40,74,0.12)]" />
             </div>
           ) : tabError ? (
             <NeoCard bg={COLORS.WHITE} padding="p-5">
               <div className="flex flex-col items-center text-center gap-3">
                 <IconBadge bg={COLORS.CORAL} sizeClass="p-3.5">
-                  <AlertCircle size={32} />
+                  <AlertCircle size={32} color="#ffffff" />
                 </IconBadge>
-                <p className="text-[14px] font-semibold text-[#232323] whitespace-pre-line">
+                <p className="text-[14px] font-semibold text-[#14213d] whitespace-pre-line">
                   {tabError}
                 </p>
                 <div className="flex items-center gap-2 w-full">
@@ -671,41 +676,46 @@ export function App() {
           ) : null}
         </main>
 
-        {/* Bottom Navigation Bar */}
+        {/* Floating Frosted Glass Bottom Dock */}
         {router && (
-          <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[440px] bg-white border-t-2 border-[#232323] z-30 pb-[env(safe-area-inset-bottom)]">
-            <div className="grid grid-cols-5 h-[68px]">
-              {TABS.map(({ id, labelKey, Icon }) => {
-                const active = tab === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => void loadTab(router, id)}
-                    className="flex flex-col items-center justify-center gap-1 cursor-pointer"
-                  >
-                    <span
-                      style={{ backgroundColor: active ? COLORS.YELLOW : 'transparent' }}
-                      className="px-3.5 py-1 rounded-full transition-colors flex items-center justify-center"
+          <div className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[460px] px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] z-30 pointer-events-none">
+            <nav className="glass-dock pointer-events-auto rounded-[26px] px-1.5">
+              <div className="grid grid-cols-5 h-[64px]">
+                {TABS.map(({ id, labelKey, Icon }) => {
+                  const active = tab === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => void loadTab(router, id)}
+                      className="flex flex-col items-center justify-center gap-1 cursor-pointer transition-transform active:scale-95"
                     >
-                      <Icon
-                        size={20}
-                        strokeWidth={active ? 2.5 : 2}
-                        color={COLORS.INK}
-                      />
-                    </span>
-                    <span
-                      className={`text-[11px] leading-none text-[#232323] ${
-                        active ? 'font-bold' : 'font-medium'
-                      }`}
-                    >
-                      {t(labelKey)}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </nav>
+                      <span
+                        className={`px-3.5 py-1 rounded-full transition-all flex items-center justify-center ${
+                          active
+                            ? 'bg-white/85 border border-white/95 shadow-[0_4px_12px_-4px_rgba(10,88,184,0.28)]'
+                            : 'bg-transparent'
+                        }`}
+                      >
+                        <Icon
+                          size={20}
+                          strokeWidth={active ? 2.4 : 1.9}
+                          color={active ? COLORS.BLUE : COLORS.MUTED}
+                        />
+                      </span>
+                      <span
+                        className={`text-[11px] leading-none whitespace-nowrap ${
+                          active ? 'font-bold text-[#14213d]' : 'font-medium text-[#4a5b73]'
+                        }`}
+                      >
+                        {t(labelKey)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </nav>
+          </div>
         )}
 
         {/* Confirmation Dialog */}
