@@ -23,6 +23,7 @@ public final class ReaderActivity extends Activity {
     private ConnectivityManager manager;
     private WebView page;
     private boolean ar;
+    private TextView status;
     private boolean listening;
     private volatile boolean closing;
 
@@ -41,21 +42,70 @@ public final class ReaderActivity extends Activity {
     };
 
     private boolean allowed(Uri url) {
-        return !closing && "http".equals(url.getScheme()) && HOST.equals(url.getEncodedAuthority());
+        return !closing && "http".equals(url.getScheme()) && (HOST.equals(url.getEncodedAuthority()) || (HOST + ":80").equals(url.getEncodedAuthority()));
     }
+
+    // Never display or log URLs, form values, console text, tokens or request bodies.
+    private void report(String code) {
+        runOnUiThread(() -> {
+            if (!closing && status != null) status.setText((ar ? "تشخيص الصفحة · " : "Page diagnostic · ") + code);
+        });
+    }
+
+    private boolean routerDialog(String url, String message, JsResult result, boolean confirm) {
+        if (closing || isFinishing() || url == null || !allowed(Uri.parse(url)) || route() == null) {
+            result.cancel();
+            return true;
+        }
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+            .setTitle(ar ? "رسالة من صفحة الراوتر" : "Router page message")
+            .setMessage(message)
+            .setPositiveButton(android.R.string.ok, (d, i) -> result.confirm())
+            .setOnCancelListener(d -> result.cancel());
+        if (confirm) builder.setNegativeButton(android.R.string.cancel, (d, i) -> result.cancel());
+        AlertDialog dialog = builder.create();
+        dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.show();
+        return true;
+    }
+
+    private final WebChromeClient chrome = new WebChromeClient() {
+        @Override public boolean onJsAlert(WebView v, String url, String msg, JsResult result) {
+            return routerDialog(url, msg, result, false);
+        }
+        @Override public boolean onJsConfirm(WebView v, String url, String msg, JsResult result) {
+            return routerDialog(url, msg, result, true);
+        }
+        @Override public boolean onJsPrompt(WebView v, String url, String msg, String initial, JsPromptResult result) {
+            result.cancel();
+            report("PROMPT");
+            return true;
+        }
+        @Override public boolean onConsoleMessage(ConsoleMessage event) {
+            if (event.messageLevel() == ConsoleMessage.MessageLevel.ERROR) report("JS");
+            return true;
+        }
+    };
 
     private final WebViewClient client = new WebViewClient() {
         @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-            return !allowed(request.getUrl()) || route() == null;
+            boolean blocked = !allowed(request.getUrl()) || route() == null;
+            if (blocked) report("NAV");
+            return blocked;
         }
         @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
             if (allowed(request.getUrl()) && route() != null) return null;
+            report("BLOCKED");
             return new WebResourceResponse("text/plain","UTF-8",null);
         }
         @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
             if (!allowed(Uri.parse(url)) || route() == null) finish();
         }
+        @Override public void onReceivedHttpError(WebView view, WebResourceRequest req, WebResourceResponse response) {
+            if (!"/favicon.ico".equals(req.getUrl().getPath())) report("HTTP " + response.getStatusCode());
+        }
         @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+            if (!request.isForMainFrame()) report("NET " + error.getErrorCode());
             if (request.isForMainFrame() && !closing) {
                 Toast.makeText(ReaderActivity.this, ar ? "تعذر فتح صفحة الراوتر" : "Cannot open router", Toast.LENGTH_LONG).show();
                 finish();
@@ -86,6 +136,9 @@ public final class ReaderActivity extends Activity {
             settings.setAllowContentAccess(false);
             settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
             settings.setJavaScriptEnabled(true);
+            settings.setDomStorageEnabled(true);
+            WebStorage.getInstance().deleteAllData();
+            page.setWebChromeClient(chrome);
             settings.setUseWideViewPort(true);
             settings.setLoadWithOverviewMode(true);
             settings.setBuiltInZoomControls(true);
@@ -97,19 +150,27 @@ public final class ReaderActivity extends Activity {
             root.setFitsSystemWindows(true);
             TextView note = new TextView(this);
             note.setPadding(24,12,24,12);
-            note.setText(ar ? "HTTP غير مشفر · 192.168.1.1\nاختر PC ثم Traffic Monitor أو Status. لا تغيّر الإعدادات."
-                            : "Unencrypted HTTP · 192.168.1.1\nSelect PC, then Traffic Monitor or Status. Avoid settings changes.");
+            note.setText(ar ? "HTTP غير مشفر · 192.168.1.1\nسجّل الدخول أولًا ثم افتح Traffic Monitor أو Status."
+                            : "Unencrypted HTTP · 192.168.1.1\nSign in first, then open Traffic Monitor or Status.");
             root.addView(note);
             LinearLayout actions = new LinearLayout(this);
             Button read = new Button(this);
             read.setText(ar ? "اقرأ الجدول الظاهر" : "Read visible table");
             read.setOnClickListener(v -> readTable());
             actions.addView(read,new LinearLayout.LayoutParams(0,-2,1));
+            Button zoom = new Button(this);
+            zoom.setText(ar ? "تكبير" : "Zoom");
+            zoom.setOnClickListener(v -> page.zoomBy(1.6f));
+            actions.addView(zoom);
             Button close = new Button(this);
             close.setText(ar ? "إغلاق" : "Close");
             close.setOnClickListener(v -> finish());
             actions.addView(close);
             root.addView(actions);
+            status = new TextView(this);
+            status.setPadding(24, 0, 24, 0);
+            status.setText(ar ? "القارئ ٢ · استخدم إصبعين للتصغير" : "Reader 2 · Pinch to zoom out");
+            root.addView(status);
             root.addView(page,new LinearLayout.LayoutParams(-1,0,1));
             setContentView(root);
             CookieManager.getInstance().removeAllCookies(done -> {
