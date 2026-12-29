@@ -1,3 +1,4 @@
+import { LineComparison } from './LineComparison';
 import React, { useState } from 'react';
 import { LockOpen, Router } from 'lucide-react';
 import { COLORS, IconBadge, NeoButton, NeoCard, Pill } from './NeoUI';
@@ -52,6 +53,7 @@ export function LoginView({
 
       <LocalRouter t={t} />
       <Compatibility t={t} />
+      <LineComparison t={t} />
       <NeoCard bg={COLORS.WHITE} padding="p-4">
         <Pill bg={COLORS.YELLOW}>{t('sim_badge')}</Pill>
         <p className="text-sm my-3">{t('sim_note')}</p>

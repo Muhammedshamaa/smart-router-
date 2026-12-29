@@ -10,7 +10,10 @@ const features = [
   ['compat_wifi', 'Advanced › Status › Wireless'],
   ['compat_clients', 'Advanced › Wireless › Statistics'],
   ['compat_access', 'Advanced › Security › Access Control'],
-  ['compat_qos', 'Advanced › QoS'],
+  ['compat_qos', 'Advanced › QoS › QoS Rule List'],
+  ['compat_dsl', 'Advanced › Status › DSL'],
+  ['compat_online', 'Access Control › Online Devices'],
+  ['compat_monitor', 'Advanced › System Tools › Traffic Monitor'],
 ] as const;
 
 export function Compatibility({t}: Props) {
@@ -27,6 +30,22 @@ export function Compatibility({t}: Props) {
     </button>
     {open && <CompatibilityForm t={t}/>}
   </NeoCard>;
+}
+
+function MonitorState({t}: Props) {
+  const [state,setState] = useState('unknown');
+  return <div className="rounded-xl bg-white/60 p-3">
+    <label>{t('monitor_state')}
+      <select className="neo-input w-full p-2 mt-1" value={state} onChange={e=>setState(e.target.value)}>
+        <option value="unknown">{t('monitor_unknown')}</option>
+        <option value="off">{t('monitor_off')}</option>
+        <option value="on">{t('monitor_on')}</option>
+      </select>
+    </label>
+    {state !== 'unknown' && <p role="status" className="text-xs mt-2">
+      {t(state==='off' ? 'monitor_off_note' : 'monitor_on_note')}
+    </p>}
+  </div>;
 }
 
 function CompatibilityForm({t}: Props) {
@@ -85,6 +104,8 @@ function CompatibilityForm({t}: Props) {
               onChange={e=>setObserved(e.target.checked ? [...observed,key] : observed.filter(k=>k!==key))}/>
             <span>{t(key)}<bdi dir="ltr" className="block text-xs text-[#4a5b73]">{path}</bdi></span>
           </label>)}
+        {observed.includes('compat_monitor') && <MonitorState t={t}/>}
+        {observed.includes('compat_online') && <p className="text-xs">{t('online_pages')}</p>}
         <p className="text-xs">{t('compat_qos_note')}</p>
       </fieldset>}
     </>}
