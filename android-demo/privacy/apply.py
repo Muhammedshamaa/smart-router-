@@ -50,7 +50,8 @@ if reader_id not in content:
 gradle.write_text(content)
 assets = main / 'assets'
 assets.mkdir(exist_ok=True)
-copyfile(here.parent / 'network/reader.js', assets / 'reader.js')
+for script in ('reader.js', 'pageState.js'):
+    copyfile(here.parent / 'network' / script, assets / script)
 activity = 'com.muhammedshamaa.smartrouter.demo.ReaderActivity'
 if not any(tag.get(attr) == activity for tag in app.findall('activity')):
     ET.SubElement(app, 'activity', {attr: activity, f'{{{ns}}}exported':'false',

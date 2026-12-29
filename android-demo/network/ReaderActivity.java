@@ -24,6 +24,29 @@ public final class ReaderActivity extends Activity {
     private WebView page;
     private boolean ar;
     private TextView status;
+    private String diagnostic = "";
+    private final java.util.concurrent.atomic.AtomicInteger posts = new java.util.concurrent.atomic.AtomicInteger();
+    private boolean buttonSeen;
+    private boolean scriptError;
+    private int generation;
+    private String probe;
+    private final Runnable inspect = new Runnable() {
+        @Override public void run() {
+            if (closing || isFinishing() || page.getUrl() == null || !allowed(Uri.parse(page.getUrl()))) return;
+            int document = generation;
+            page.evaluateJavascript(probe, raw -> {
+                if (document != generation || closing || isFinishing()) return;
+                if (raw == null || !raw.matches("[0-7]")) { report("SCRIPT"); return; }
+                int flags = Integer.parseInt(raw);
+                buttonSeen |= (flags & 1) != 0;
+                scriptError |= (flags & 2) != 0;
+                String state = (flags & 4) != 0 ? "LOGIN" : "PAGE";
+                status.setText("V3 · " + state + (buttonSeen ? " · TAP" : "")
+                        + " · POST " + posts.get() + (scriptError && !diagnostic.contains(" · JS") ? " · JS" : "") + diagnostic);
+                if ((flags & 4) != 0) page.postDelayed(this, 900);
+            });
+        }
+    };
     private boolean listening;
     private volatile boolean closing;
 
@@ -48,7 +71,11 @@ public final class ReaderActivity extends Activity {
     // Never display or log URLs, form values, console text, tokens or request bodies.
     private void report(String code) {
         runOnUiThread(() -> {
-            if (!closing && status != null) status.setText((ar ? "تشخيص الصفحة · " : "Page diagnostic · ") + code);
+            if (closing || status == null) return;
+            if (code.equals("JS")) scriptError = true;
+            if (diagnostic.contains(" · " + code) || diagnostic.length() > 32) return;
+            diagnostic += " · " + code;
+            status.append(" · " + code);
         });
     }
 
@@ -87,19 +114,35 @@ public final class ReaderActivity extends Activity {
         }
     };
 
+    // A form may target an empty child frame. Never allow a blank top-level navigation.
+    private boolean blankChild(WebResourceRequest request) {
+        return !closing && !request.isForMainFrame() && "about:blank".equals(request.getUrl().toString());
+    }
+
     private final WebViewClient client = new WebViewClient() {
         @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            if (blankChild(request)) return false;
             boolean blocked = !allowed(request.getUrl()) || route() == null;
             if (blocked) report("NAV");
             return blocked;
         }
         @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-            if (allowed(request.getUrl()) && route() != null) return null;
+            if (blankChild(request)) return null;
+            if (allowed(request.getUrl()) && route() != null) {
+                if ("POST".equals(request.getMethod())) posts.incrementAndGet();
+                return null;
+            }
             report("BLOCKED");
             return new WebResourceResponse("text/plain","UTF-8",null);
         }
         @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
+            generation++;
+            view.removeCallbacks(inspect);
             if (!allowed(Uri.parse(url)) || route() == null) finish();
+        }
+        @Override public void onPageFinished(WebView view, String url) {
+            view.removeCallbacks(inspect);
+            if (!closing && allowed(Uri.parse(url))) view.post(inspect);
         }
         @Override public void onReceivedHttpError(WebView view, WebResourceRequest req, WebResourceResponse response) {
             if (!"/favicon.ico".equals(req.getUrl().getPath())) report("HTTP " + response.getStatusCode());
@@ -128,6 +171,12 @@ public final class ReaderActivity extends Activity {
                 configured = true;
             }
             WebView.setWebContentsDebuggingEnabled(false);
+            try (BufferedReader source = new BufferedReader(new InputStreamReader(getAssets().open("pageState.js"),"UTF-8"))) {
+                StringBuilder js = new StringBuilder();
+                String line;
+                while ((line = source.readLine()) != null) js.append(line).append('\n');
+                probe = js.toString();
+            } catch (IOException missing) { finish(); return; }
             page = new WebView(this);
             page.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
             page.setSaveEnabled(false);
@@ -169,7 +218,7 @@ public final class ReaderActivity extends Activity {
             root.addView(actions);
             status = new TextView(this);
             status.setPadding(24, 0, 24, 0);
-            status.setText(ar ? "القارئ ٢ · استخدم إصبعين للتصغير" : "Reader 2 · Pinch to zoom out");
+            status.setText(ar ? "القارئ ٣ · جارٍ فتح الصفحة" : "Reader 3 · Loading");
             root.addView(status);
             root.addView(page,new LinearLayout.LayoutParams(-1,0,1));
             setContentView(root);
@@ -208,6 +257,7 @@ public final class ReaderActivity extends Activity {
     @Override protected void onPause() {
         closing = true;
         if (page != null) {
+            page.removeCallbacks(inspect);
             page.stopLoading();
             page.onPause();
             page.clearHistory();
