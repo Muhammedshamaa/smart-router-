@@ -4,6 +4,7 @@ import { COLORS, IconBadge, NeoButton, NeoCard, Pill } from './NeoUI';
 import type { RouterBrand } from '../storage';
 import type { TranslationKey } from '../strings';
 import { LocalRouter } from './LocalRouter';
+import { Compatibility } from './Compatibility';
 
 interface LoginViewProps {
   initialBrand: RouterBrand;
@@ -50,6 +51,7 @@ export function LoginView({
       </NeoCard>
 
       <LocalRouter t={t} />
+      <Compatibility t={t} />
       <NeoCard bg={COLORS.WHITE} padding="p-4">
         <Pill bg={COLORS.YELLOW}>{t('sim_badge')}</Pill>
         <p className="text-sm my-3">{t('sim_note')}</p>

@@ -2,7 +2,7 @@ name: Smart Router Android demo
 on:
   workflow_dispatch:
   push:
-    branches: [main, development/vault-and-demo-v2]
+    branches: [main, development/vault-and-demo-v2, development/vr600-compatibility]
 permissions:
   contents: read
 jobs:
