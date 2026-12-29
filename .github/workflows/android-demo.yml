@@ -24,6 +24,10 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      - name: Test local gateway selection
+        run: |
+          javac -d "$RUNNER_TEMP" android-demo/network/GatewayPolicy.java tests/GatewayPolicyTest.java
+          java -ea -cp "$RUNNER_TEMP" com.muhammedshamaa.smartrouter.demo.GatewayPolicyTest
       - name: Generate Android demo
         working-directory: android-demo
         run: |

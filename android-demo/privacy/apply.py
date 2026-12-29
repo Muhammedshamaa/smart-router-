@@ -6,13 +6,19 @@ import xml.etree.ElementTree as ET
 here = Path(__file__).resolve().parent
 main = here.parent / 'android/app/src/main'
 package = main / 'java/com/muhammedshamaa/smartrouter/demo'
-for source in here.glob('*.java'):
-    copyfile(source, package / source.name)
+for folder in (here, here.parent / 'network'):
+    for source in folder.glob('*.java'):
+        copyfile(source, package / source.name)
 
 ns = 'http://schemas.android.com/apk/res/android'
 ET.register_namespace('android', ns)
 manifest = main / 'AndroidManifest.xml'
 tree = ET.parse(manifest)
+root = tree.getroot()
+permission = 'android.permission.ACCESS_NETWORK_STATE'
+attr = f'{{{ns}}}name'
+if not any(tag.get(attr) == permission for tag in root.findall('uses-permission')):
+    ET.SubElement(root, 'uses-permission', {attr: permission})
 app = tree.find('application')
 for name, value in {'allowBackup':'false', 'fullBackupContent':'@xml/backup_rules',
                     'dataExtractionRules':'@xml/data_extraction_rules',

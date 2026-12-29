@@ -9,6 +9,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle state) {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         registerPlugin(VaultExportPlugin.class);
+        registerPlugin(LocalNetworkPlugin.class);
         super.onCreate(state);
     }
 }

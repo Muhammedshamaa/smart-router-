@@ -1,0 +1,179 @@
+package com.muhammedshamaa.smartrouter.demo;
+
+import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.LinkAddress;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.RouteInfo;
+import android.os.Build;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.IOException;
+import java.net.ConnectException;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.net.SocketTimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/** Read the default Wi-Fi route only. No SSID, scan, login or background connections. */
+@CapacitorPlugin(name = "LocalNetwork")
+public class LocalNetworkPlugin extends Plugin {
+    private final AtomicBoolean checking = new AtomicBoolean();
+    private ConnectivityManager.NetworkCallback observer;
+    private volatile Socket pending;
+    private volatile boolean paused;
+
+    private ConnectivityManager manager() {
+        return (ConnectivityManager) getContext().getSystemService(Context.CONNECTIVITY_SERVICE);
+    }
+
+    private static final class Snapshot {
+        final String state;
+        final Network network;
+        final InetAddress gateway;
+        final String phone;
+
+        Snapshot(String state) { this(state, null, null, null); }
+
+        Snapshot(String state, Network network, InetAddress gateway, String phone) {
+            this.state = state;
+            this.network = network;
+            this.gateway = gateway;
+            this.phone = phone;
+        }
+
+        JSObject json() {
+            JSObject result = new JSObject();
+            result.put("state", state);
+            if (phone != null) result.put("phone", phone);
+            if (gateway != null) {
+                result.put("gateway", gateway.getHostAddress());
+                result.put("networkId", Long.toString(network.getNetworkHandle()));
+            }
+            return result;
+        }
+
+        boolean matches(PluginCall call) {
+            return network != null && gateway != null && "ready".equals(state)
+                && Long.toString(network.getNetworkHandle()).equals(call.getString("networkId"))
+                && gateway.getHostAddress().equals(call.getString("gateway"))
+                && phone.equals(call.getString("phone"));
+        }
+    }
+
+    private Snapshot snapshot() {
+        try {
+            ConnectivityManager cm = manager();
+            Network net = cm.getActiveNetwork();
+            if (net == null) return new Snapshot("offline");
+            NetworkCapabilities caps = cm.getNetworkCapabilities(net);
+            if (caps == null) return new Snapshot("offline");
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return new Snapshot("vpn");
+            if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return new Snapshot("notWifi");
+            LinkProperties props = cm.getLinkProperties(net);
+            if (props == null) return new Snapshot("noRoute");
+            for (RouteInfo route : props.getRoutes()) {
+                InetAddress gateway = route.getGateway();
+                if (!route.isDefaultRoute() || !(gateway instanceof Inet4Address)
+                        || !gateway.isSiteLocalAddress()) continue;
+                for (LinkAddress link : props.getLinkAddresses()) {
+                    InetAddress phone = link.getAddress();
+                    if (!(phone instanceof Inet4Address) || !phone.isSiteLocalAddress()
+                            || gateway.equals(phone)) continue;
+                    if (!GatewayPolicy.onLink(phone.getAddress(), gateway.getAddress(), link.getPrefixLength())) continue;
+                    if (!net.equals(cm.getActiveNetwork())) return new Snapshot("offline");
+                    return new Snapshot("ready", net, gateway, phone.getHostAddress());
+                }
+            }
+            return new Snapshot("noRoute");
+        } catch (SecurityException error) {
+            return new Snapshot("denied");
+        }
+    }
+
+    @PluginMethod
+    public void current(PluginCall call) {
+        call.resolve(snapshot().json());
+    }
+
+    @PluginMethod
+    public void check(PluginCall call) {
+        String scheme = call.getString("scheme");
+        int port = GatewayPolicy.port(scheme);
+        if (port == 0 || paused || !checking.compareAndSet(false, true)) {
+            call.reject("Check unavailable");
+            return;
+        }
+        // Do not block the UI or Capacitor's shared plugin queue on a socket timeout.
+        new Thread(() -> {
+            try {
+                Snapshot current = snapshot();
+                String result = "changed";
+                if (!paused && current.matches(call)) {
+                    try (Socket socket = current.network.getSocketFactory().createSocket()) {
+                        pending = socket;
+                        if (!paused && snapshot().matches(call)) {
+                            socket.connect(new InetSocketAddress(current.gateway, port), 3000);
+                            result = "reachable";
+                        }
+                    } catch (SocketTimeoutException error) {
+                        result = "timeout";
+                    } catch (ConnectException error) {
+                        result = "refused";
+                    } catch (SecurityException error) {
+                        result = "denied";
+                    } catch (IOException error) {
+                        result = "failed";
+                    }
+                    if (paused || !snapshot().matches(call)) result = "changed";
+                }
+                JSObject reply = new JSObject();
+                reply.put("result", result);
+                call.resolve(reply);
+            } catch (RuntimeException error) {
+                call.reject("Network check failed");
+            } finally {
+                pending = null;
+                checking.set(false);
+            }
+        }, "LocalGatewayCheck").start();
+    }
+
+    @Override
+    protected void handleOnResume() {
+        paused = false;
+        bridge.triggerWindowJSEvent("routerNetworkChanged");
+        if (observer != null || Build.VERSION.SDK_INT < 24) return;
+        observer = new ConnectivityManager.NetworkCallback() {
+            private void changed() {
+                if (!paused) bridge.triggerWindowJSEvent("routerNetworkChanged");
+            }
+            @Override public void onAvailable(Network network) { changed(); }
+            @Override public void onLost(Network network) { changed(); }
+            @Override public void onLinkPropertiesChanged(Network network, LinkProperties props) { changed(); }
+        };
+        try { manager().registerDefaultNetworkCallback(observer); }
+        catch (RuntimeException ignored) { observer = null; } // Manual refresh remains available.
+    }
+
+    @Override
+    protected void handleOnPause() {
+        paused = true;
+        Socket socket = pending;
+        if (socket != null) {
+            try { socket.close(); } catch (IOException ignored) {}
+        }
+        if (observer != null) {
+            try { manager().unregisterNetworkCallback(observer); }
+            catch (RuntimeException ignored) {}
+            observer = null;
+        }
+    }
+}

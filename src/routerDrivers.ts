@@ -137,8 +137,8 @@ export function safeHttpUrl(url: string): string | null {
   }
 }
 
-export function getLocalIp(): string {
-  return '192.168.1.10';
+export function demoPhoneIp(): string {
+  return SIM_DEVICES[0].ipaddr;
 }
 
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));

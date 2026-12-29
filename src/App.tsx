@@ -48,7 +48,7 @@ import {
   CAP_WIFI,
   RouterError,
   createDemoDriver,
-  getLocalIp,
+  demoPhoneIp,
   type RouterDriver,
   type TrafficSample,
   type UnifiedDsl,
@@ -391,7 +391,7 @@ export function App() {
     try {
       setDb(updateDb(draft => { draft.last = { brand }; }));
     } catch (ex) { reportError(ex); }
-    setMyIp(getLocalIp());
+    setMyIp(demoPhoneIp());
     setLoginMessage(null);
     setRouter(drv);
     await loadTab(drv, 0, true);

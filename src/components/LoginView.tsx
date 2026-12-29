@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { LockOpen, Router } from 'lucide-react';
-import { COLORS, IconBadge, NeoButton, NeoCard, NeoField, Pill } from './NeoUI';
+import { COLORS, IconBadge, NeoButton, NeoCard, Pill } from './NeoUI';
 import type { RouterBrand } from '../storage';
 import type { TranslationKey } from '../strings';
-import { localAdminUrl } from '../localAdmin';
+import { LocalRouter } from './LocalRouter';
 
 interface LoginViewProps {
   initialBrand: RouterBrand;
@@ -19,8 +19,6 @@ export function LoginView({
   onLogin,
 }: LoginViewProps) {
   const [brand, setBrand] = useState<RouterBrand>(initialBrand);
-  const [url, setUrl] = useState('192.168.1.1');
-  const adminUrl = localAdminUrl(url);
   const [status, setStatus] = useState<{ text: string; color: string }>({
     text: message || '',
     color: message ? COLORS.CORAL : COLORS.INK,
@@ -51,18 +49,7 @@ export function LoginView({
         </div>
       </NeoCard>
 
-      <NeoCard bg={COLORS.WHITE} padding="p-4">
-        <div className="flex flex-col gap-3">
-          <p className="text-sm">{t('local_help')}</p>
-          <NeoField label={t('router_url')} value={url} onChange={setUrl} inputMode="url" />
-          {adminUrl ? (
-            <a href={adminUrl} target="_blank" rel="noopener noreferrer"
-              className="neo-btn bg-sky-200/70 flex items-center justify-center">
-              {t('open_router_page')}
-            </a>
-          ) : <p role="alert">{t('local_error')}</p>}
-        </div>
-      </NeoCard>
+      <LocalRouter t={t} />
       <NeoCard bg={COLORS.WHITE} padding="p-4">
         <Pill bg={COLORS.YELLOW}>{t('sim_badge')}</Pill>
         <p className="text-sm my-3">{t('sim_note')}</p>
