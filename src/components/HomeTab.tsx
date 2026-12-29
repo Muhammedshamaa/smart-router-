@@ -62,8 +62,8 @@ export function HomeTab({
       <NeoCard bg={COLORS.SKY}>
         <div className="flex items-center justify-between gap-3">
           <div className="flex flex-col gap-1 flex-1 min-w-0">
-            <h2 className="text-[18px] font-bold text-[#232323]">{t('router_ok')}</h2>
-            <p className="text-[14px] text-[#232323]">
+            <h2 className="text-[18px] font-bold text-[#14213d]">{t('router_ok')}</h2>
+            <p className="text-[14px] text-[#14213d]">
               {t('connected_now')}
               {status.clients_total}
             </p>
@@ -82,13 +82,13 @@ export function HomeTab({
       {!hasCaps && (
         <NeoCard bg={COLORS.YELLOW}>
           <div className="flex flex-col gap-2.5">
-            <p className="text-[13px] text-[#232323] leading-relaxed">{t('universal_note')}</p>
+            <p className="text-[13px] text-[#14213d] leading-relaxed">{t('universal_note')}</p>
             {safeHttpUrl(routerUrl) && (
               <a
                 href={safeHttpUrl(routerUrl)!}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="neo-btn inline-flex items-center justify-center gap-2 px-3.5 py-2.5 bg-white text-[#232323] w-full"
+                className="neo-btn inline-flex items-center justify-center gap-2 px-3.5 py-2.5 bg-white/60 text-[#14213d] w-full"
               >
                 <ExternalLink size={18} />
                 <span>{t('open_router_page')}</span>
@@ -103,7 +103,7 @@ export function HomeTab({
           <div className="flex flex-col gap-2.5">
             <SectionTitle icon={<Wifi size={18} />} text={t('wifi_toggle_title')} bg={COLORS.MINT} />
             <div className="flex items-center justify-between gap-3 py-1">
-              <span className="text-[14px] font-semibold text-[#232323] flex-1">
+              <span className="text-[14px] font-semibold text-[#14213d] flex-1">
                 {t('wifi_2g')}
               </span>
               <NeoSwitch
@@ -113,7 +113,7 @@ export function HomeTab({
               />
             </div>
             <div className="flex items-center justify-between gap-3 py-1">
-              <span className="text-[14px] font-semibold text-[#232323] flex-1">
+              <span className="text-[14px] font-semibold text-[#14213d] flex-1">
                 {t('wifi_5g')}
               </span>
               <NeoSwitch
@@ -174,10 +174,10 @@ export function HomeTab({
                   <Smartphone size={20} />
                 </IconBadge>
                 <div className="flex-1 min-w-0">
-                  <p className="text-[14px] font-bold text-[#232323] truncate">
+                  <p className="text-[14px] font-bold text-[#14213d] truncate">
                     {d.name || t('unknown_dev')}
                   </p>
-                  <p className="text-[12px] text-[#5A5A5A] truncate">{d.ip}</p>
+                  <p className="text-[12px] text-[#4a5b73] truncate">{d.ip}</p>
                 </div>
                 <Pill bg={COLORS.MINT}>{t('online')}</Pill>
               </div>
@@ -196,7 +196,7 @@ export function HomeTab({
         </div>
       ) : (
         <NeoCard bg={COLORS.WHITE}>
-          <p className="text-[13px] text-[#5A5A5A]">
+          <p className="text-[13px] text-[#4a5b73]">
             {hasCaps ? t('no_devices') : t('no_devices_universal')}
           </p>
         </NeoCard>

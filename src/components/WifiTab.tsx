@@ -78,7 +78,7 @@ export function WifiTab({
           <div className="flex flex-col gap-2.5">
             <SectionTitle icon={<Wifi size={18} />} text={t('wifi_toggle_title')} bg={COLORS.MINT} />
             <div className="flex items-center justify-between gap-3 py-1">
-              <span className="text-[14px] font-semibold text-[#232323] flex-1">
+              <span className="text-[14px] font-semibold text-[#14213d] flex-1">
                 {t('wifi_2g')}
               </span>
               <NeoSwitch
@@ -88,7 +88,7 @@ export function WifiTab({
               />
             </div>
             <div className="flex items-center justify-between gap-3 py-1">
-              <span className="text-[14px] font-semibold text-[#232323] flex-1">
+              <span className="text-[14px] font-semibold text-[#14213d] flex-1">
                 {t('wifi_5g')}
               </span>
               <NeoSwitch
@@ -101,26 +101,27 @@ export function WifiTab({
         </NeoCard>
       ) : (
         <NeoCard bg={COLORS.YELLOW}>
-          <p className="text-[13px] text-[#232323] leading-relaxed">{t('wifi_unsupported')}</p>
+          <p className="text-[13px] text-[#14213d] leading-relaxed">{t('wifi_unsupported')}</p>
         </NeoCard>
       )}
 
       <NeoCard bg={COLORS.WHITE}>
         <div className="flex flex-col gap-3">
           <SectionTitle icon={<QrCode size={18} />} text={t('qr_title')} bg={COLORS.SKY} />
-          <p className="text-[12px] text-[#5A5A5A]">{t('qr_help')}</p>
+          <p className="text-[12px] text-[#4a5b73]">{t('qr_help')}</p>
 
-          <div className="grid grid-cols-2 border-2 border-[#232323] rounded-[14px] overflow-hidden bg-white">
-            {(['2g', '5g'] as WifiBand[]).map((b, idx) => {
+          <div className="glass-segmented grid grid-cols-2 rounded-[16px] p-1 gap-1">
+            {(['2g', '5g'] as WifiBand[]).map((b) => {
               const active = band === b;
               return (
                 <button
                   key={b}
                   type="button"
                   onClick={() => handleBandChange(b)}
-                  style={{ backgroundColor: active ? COLORS.YELLOW : COLORS.WHITE }}
-                  className={`py-2.5 text-[13px] font-bold text-[#232323] cursor-pointer ${
-                    idx === 0 ? 'border-e-2 border-[#232323]' : ''
+                  className={`py-2 rounded-[12px] text-[13px] font-bold cursor-pointer transition-all ${
+                    active
+                      ? 'bg-white/85 text-[#14213d] shadow-[0_4px_12px_-4px_rgba(20,40,74,0.2)]'
+                      : 'text-[#4a5b73] hover:text-[#14213d]'
                   }`}
                 >
                   {b === '2g' ? '2.4GHz' : '5GHz'}
@@ -153,12 +154,12 @@ export function WifiTab({
           />
 
           <div className="flex items-center justify-between gap-3 py-0.5">
-            <span className="text-[14px] font-semibold text-[#232323] flex-1">
+            <span className="text-[14px] font-semibold text-[#14213d] flex-1">
               {t('hidden_network')}
             </span>
             <NeoSwitch
               checked={hidden}
-              activeColor={COLORS.CORAL}
+              activeColor="rgba(235, 72, 108, 0.85)"
               onChange={(next) => {
                 setHidden(next);
                 setQrResult(null);
@@ -177,17 +178,17 @@ export function WifiTab({
 
           {qrResult && (
             <div className="flex flex-col items-center gap-2.5 pt-2">
-              <p className="text-[13px] font-bold text-[#232323] text-center">
+              <p className="text-[13px] font-bold text-[#14213d] text-center">
                 {t('scan_qr')}
               </p>
-              <div className="bg-white p-2.5 rounded-[14px] border-2 border-[#232323]">
+              <div className="bg-white/95 p-3 rounded-[20px] border border-white/90 shadow-[0_12px_28px_-12px_rgba(20,40,74,0.22)]">
                 <img
                   src={qrResult.dataUrl}
                   alt={qrResult.ssid}
-                  className="w-[230px] h-[230px] object-contain block"
+                  className="w-[230px] h-[230px] object-contain block rounded-[10px]"
                 />
               </div>
-              <p className="text-[13px] text-[#5A5A5A]">{qrResult.ssid}</p>
+              <p className="text-[13px] text-[#4a5b73] font-medium">{qrResult.ssid}</p>
               {qrResult.password && (
                 <NeoButton
                   bg={COLORS.WHITE}
@@ -200,7 +201,7 @@ export function WifiTab({
             </div>
           )}
 
-          <p className="text-[11px] text-[#5A5A5A]">{t('qr_privacy')}</p>
+          <p className="text-[11px] text-[#4a5b73]">{t('qr_privacy')}</p>
         </div>
       </NeoCard>
     </div>

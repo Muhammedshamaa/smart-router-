@@ -117,8 +117,8 @@ export function DevicesTab({
         <NeoCard bg={COLORS.YELLOW}>
           <div className="flex items-center justify-between gap-3">
             <div className="flex flex-col gap-0.5 flex-1 min-w-0">
-              <p className="text-[14px] font-bold text-[#232323]">{t('global_speed_title')}</p>
-              <p className="text-[24px] font-bold text-[#232323] leading-tight">
+              <p className="text-[14px] font-bold text-[#14213d]">{t('global_speed_title')}</p>
+              <p className="text-[24px] font-bold text-[#14213d] leading-tight">
                 {globalSpeed} {t('mbps')}
               </p>
             </div>
@@ -136,7 +136,7 @@ export function DevicesTab({
       <div className="relative flex items-center">
         <Search
           size={18}
-          className="absolute start-3.5 text-[#5A5A5A] pointer-events-none"
+          className="absolute start-3.5 text-[#4a5b73] pointer-events-none"
         />
         <input
           type="text"
@@ -168,7 +168,7 @@ export function DevicesTab({
 
       {filtered.length === 0 ? (
         <NeoCard bg={COLORS.WHITE}>
-          <p className="text-[13px] text-[#5A5A5A]">
+          <p className="text-[13px] text-[#4a5b73]">
             {query.trim() || filter !== 'all'
               ? t('no_match')
               : hasCaps
@@ -187,7 +187,7 @@ export function DevicesTab({
             return (
               <NeoCard
                 key={d.mac}
-                bg={d.online ? COLORS.WHITE : '#F2F2F2'}
+                bg={d.online ? COLORS.WHITE : 'rgba(220, 230, 240, 0.34)'}
                 padding="p-3"
                 onClick={clickable ? () => setSelectedMac(d.mac) : undefined}
               >
@@ -196,20 +196,20 @@ export function DevicesTab({
                     bg={d.blocked ? COLORS.CORAL : d.online ? COLORS.MINT : COLORS.GRAY}
                     sizeClass="p-2"
                   >
-                    <Smartphone size={20} />
+                    <Smartphone size={20} color={d.blocked ? '#ffffff' : COLORS.INK} />
                   </IconBadge>
                   <div className="flex-1 min-w-0 flex flex-col gap-0.5">
-                    <p className="text-[14px] font-bold text-[#232323] truncate">
+                    <p className="text-[14px] font-bold text-[#14213d] truncate">
                       {displayName}
                     </p>
                     {trafficOk && d.online && !d.blocked && (
-                      <p className="text-[12px] font-bold text-[#0B5FC4]" dir="ltr">
+                      <p className="text-[12px] font-bold text-[#0a58b8]" dir="ltr">
                         {sample
                           ? `↓ ${fmtRate(sample.down)} | ↑ ${fmtRate(sample.up)}`
                           : '↓ … | ↑ …'}
                       </p>
                     )}
-                    <p className="text-[11px] text-[#5A5A5A] truncate" dir="ltr">
+                    <p className="text-[11px] text-[#4a5b73] truncate" dir="ltr">
                       {d.ip} · {d.mac}
                     </p>
                   </div>
@@ -240,18 +240,18 @@ export function DevicesTab({
       <BottomSheet open={Boolean(selectedDevice)} onClose={() => setSelectedMac(null)}>
         {selectedDevice && (
           <>
-            <h3 className="text-[19px] font-bold text-[#232323]">
+            <h3 className="text-[19px] font-bold text-[#14213d]">
               {selectedDevice.name || t('unknown_dev')}
             </h3>
-            <p className="text-[12px] text-[#5A5A5A] whitespace-pre-line" dir="ltr">
+            <p className="text-[12px] text-[#4a5b73] whitespace-pre-line" dir="ltr">
               {`IP: ${selectedDevice.ip}\nMAC: ${selectedDevice.mac}`}
             </p>
 
             {supportsPriority && (
               <div className="flex flex-col gap-2 mt-1">
-                <p className="text-[14px] font-bold text-[#232323]">{t('prio_title')}</p>
-                <div className="grid grid-cols-3 border-2 border-[#232323] rounded-[14px] overflow-hidden bg-white">
-                  {(['low', 'medium', 'high'] as PriorityLevel[]).map((lvl, idx) => {
+                <p className="text-[14px] font-bold text-[#14213d]">{t('prio_title')}</p>
+                <div className="glass-segmented grid grid-cols-3 rounded-[16px] p-1 gap-1">
+                  {(['low', 'medium', 'high'] as PriorityLevel[]).map((lvl) => {
                     const active = selectedDevice.priority === lvl;
                     return (
                       <button
@@ -263,9 +263,10 @@ export function DevicesTab({
                           setSelectedMac(null);
                           void onSetPriority(mac, lvl);
                         }}
-                        style={{ backgroundColor: active ? COLORS.YELLOW : COLORS.WHITE }}
-                        className={`py-2.5 px-2 text-[13px] font-bold text-[#232323] cursor-pointer ${
-                          idx < 2 ? 'border-e-2 border-[#232323]' : ''
+                        className={`py-2 px-2 rounded-[12px] text-[13px] font-bold cursor-pointer transition-all ${
+                          active
+                            ? 'bg-white/88 text-[#14213d] shadow-[0_4px_12px_-4px_rgba(20,40,74,0.2)]'
+                            : 'text-[#4a5b73] hover:text-[#14213d]'
                         }`}
                       >
                         {t(`prio_${lvl}` as TranslationKey)}
@@ -273,7 +274,7 @@ export function DevicesTab({
                     );
                   })}
                 </div>
-                <p className="text-[12px] text-[#5A5A5A]">{t('prio_help')}</p>
+                <p className="text-[12px] text-[#4a5b73]">{t('prio_help')}</p>
               </div>
             )}
 
@@ -308,7 +309,7 @@ export function DevicesTab({
           text={t('global_speed_title')}
           bg={COLORS.CORAL}
         />
-        <p className="text-[22px] font-bold text-[#232323]">
+        <p className="text-[22px] font-bold text-[#14213d]">
           {Number.isFinite(draftNumeric) ? draftNumeric : globalSpeed} {t('mbps')}
         </p>
         <input
@@ -323,9 +324,9 @@ export function DevicesTab({
           }}
           className="w-full accent-[#06D6A0] cursor-pointer h-2"
         />
-        <p className="text-[11px] text-[#5A5A5A] -mt-1">{t('speed_slider_note')}</p>
+        <p className="text-[11px] text-[#4a5b73] -mt-1">{t('speed_slider_note')}</p>
         <div>
-          <label className="block text-[12px] font-bold text-[#232323] mb-1">
+          <label className="block text-[12px] font-bold text-[#14213d] mb-1">
             {t('manual_speed')}
           </label>
           <input
@@ -344,7 +345,7 @@ export function DevicesTab({
             className="neo-input w-full py-3 px-3.5"
           />
           {speedError && (
-            <p className="text-[12px] font-bold text-[#EF476F] mt-1">{speedError}</p>
+            <p className="text-[12px] font-bold text-[#c81e45] mt-1">{speedError}</p>
           )}
         </div>
         <div className="flex items-center gap-2 mt-1">

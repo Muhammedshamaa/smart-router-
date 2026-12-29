@@ -52,8 +52,8 @@ export function LoginView({
           <IconBadge bg={COLORS.SKY} sizeClass="p-4">
             <Router size={44} strokeWidth={2.2} />
           </IconBadge>
-          <h1 className="text-[21px] font-bold text-[#232323]">{t('app_title')}</h1>
-          <p className="text-[13px] text-[#232323]">{t('login_sub')}</p>
+          <h1 className="text-[21px] font-bold text-[#14213d]">{t('app_title')}</h1>
+          <p className="text-[13px] text-[#14213d]">{t('login_sub')}</p>
           <Pill bg={COLORS.WHITE}>{t('sim_badge')}</Pill>
         </div>
       </NeoCard>
@@ -67,7 +67,7 @@ export function LoginView({
           }}
         >
           <div className="w-full">
-            <label className="block text-[12px] font-bold text-[#232323] mb-1 px-0.5">
+            <label className="block text-[12px] font-bold text-[#14213d] mb-1 px-0.5">
               {t('router_brand')}
             </label>
             <select
@@ -119,8 +119,8 @@ export function LoginView({
             {t('login_btn')}
           </NeoButton>
 
-          <p className="text-[12px] text-[#5A5A5A] leading-relaxed">{t('login_hint')}</p>
-          <p className="text-[11px] text-[#5A5A5A] leading-relaxed border-t border-[#232323]/15 pt-2.5">
+          <p className="text-[12px] text-[#4a5b73] leading-relaxed">{t('login_hint')}</p>
+          <p className="text-[11px] text-[#4a5b73] leading-relaxed border-t border-[#14213d]/10 pt-2.5">
             {t('sim_note')}
           </p>
         </form>
