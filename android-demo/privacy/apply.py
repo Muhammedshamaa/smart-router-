@@ -43,8 +43,8 @@ ET.ElementTree(current).write(xml / 'data_extraction_rules.xml')
 # Use a separate installation for the experimental HTTP reader, away from existing vaults.
 gradle = main.parents[1] / 'build.gradle'
 original = 'applicationId "com.muhammedshamaa.smartrouter.demo"'
-reader_id = 'applicationId "com.muhammedshamaa.smartrouter.demo.reader"'
-content = gradle.read_text().replace(original, reader_id)
+reader_id = 'applicationId "com.muhammedshamaa.smartrouter.demo.reader3"'
+content = gradle.read_text().replace(original, reader_id).replace('applicationId "com.muhammedshamaa.smartrouter.demo.reader"', reader_id)
 if reader_id not in content:
     raise RuntimeError('Unexpected Android application ID')
 gradle.write_text(content)
@@ -57,7 +57,7 @@ if not any(tag.get(attr) == activity for tag in app.findall('activity')):
     ET.SubElement(app, 'activity', {attr: activity, f'{{{ns}}}exported':'false',
         f'{{{ns}}}process':':reader', f'{{{ns}}}theme':'@android:style/Theme.Material.Light.NoActionBar'})
 app.set(f'{{{ns}}}networkSecurityConfig','@xml/router_network')
-app.set(f'{{{ns}}}label','Smart Router Reader')
+app.set(f'{{{ns}}}label','Router Reader 3')
 (xml / 'router_network.xml').write_text("""<network-security-config>
     <base-config cleartextTrafficPermitted="false"/>
     <domain-config cleartextTrafficPermitted="true">
@@ -67,5 +67,5 @@ app.set(f'{{{ns}}}label','Smart Router Reader')
 
 for tag in app.findall('activity'):
     if tag.get(attr, '').endswith('.MainActivity'):
-        tag.set(f'{{{ns}}}label', 'Smart Router Reader')
+        tag.set(f'{{{ns}}}label', 'Router Reader 3')
 tree.write(manifest, encoding='utf-8', xml_declaration=True)
