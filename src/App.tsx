@@ -29,7 +29,8 @@ import { VaultTab } from './components/VaultTab';
 import {
   loadDb,
   syncDevices,
-  saveDb,
+  minimizeSettings,
+  type DeviceRecord,
   SettingsWriteError,
   updateDb,
   type PriorityLevel,
@@ -76,6 +77,7 @@ const TABS = [
 ] as const;
 
 export function App() {
+  const [devices, setDevices] = useState<Record<string, DeviceRecord>>({});
   const [db, setDb] = useState<RouterDb>(() => loadDb());
   const [lang, setLang] = useState<Lang>(() => loadDb().lang);
   const [router, setRouter] = useState<RouterDriver | null>(null);
@@ -135,6 +137,11 @@ export function App() {
     [],
   );
 
+  useEffect(() => {
+    try { minimizeSettings(); }
+    catch { showToast(t('storage_failed'), 'err'); }
+  }, [showToast, t]);
+
   const vaultDirty = useRef(false);
   const trackVaultChanges = useCallback((dirty: boolean) => { vaultDirty.current = dirty; }, []);
 
@@ -176,6 +183,12 @@ export function App() {
   const toLogin = useCallback((message: string | null = null) => {
     navTokenRef.current += 1;
     setRouter(null);
+    setDevices({});
+    setMyIp('');
+    setIpv4(null);
+    setDsl(null);
+    setDslError(null);
+    setConfirmState(null);
     setStatus(null);
     statusTsRef.current = 0;
     setTab(0);
@@ -235,15 +248,12 @@ export function App() {
       const token = navTokenRef.current;
       const st = await drv.getStatus();
       if (token !== navTokenRef.current) return st;
-      const updated = loadDb();
-      syncDevices(st.devices, updated);
-      try { saveDb(updated); } catch { showToast(t('storage_failed'), 'err'); }
-      setDb(updated);
+      setDevices(previous => syncDevices(st.devices, previous));
       setStatus(st);
       statusTsRef.current = Date.now();
       return st;
     },
-    [status, showToast, t],
+    [status],
   );
 
   const loadTab = useCallback(
@@ -379,7 +389,7 @@ export function App() {
     }
 
     try {
-      setDb(updateDb(draft => { draft.last = { brand, url: drv.url }; }));
+      setDb(updateDb(draft => { draft.last = { brand }; }));
     } catch (ex) { reportError(ex); }
     setMyIp(getLocalIp());
     setLoginMessage(null);
@@ -453,12 +463,8 @@ export function App() {
   const handleSetPriority = async (mac: string, level: PriorityLevel) => {
     if (!router) return;
     try {
-      setDb(
-        updateDb((draft) => {
-          if (draft.devices[mac]) draft.devices[mac].priority = level;
-        }),
-      );
       await withBusy(() => router.setDevicePriority(mac, level));
+      setDevices(prev => prev[mac] ? { ...prev, [mac]: { ...prev[mac], priority: level } } : prev);
       showToast(t('prio_set', { level: t(`prio_${level}` as TranslationKey) }), 'ok');
     } catch (ex) {
       reportError(ex);
@@ -473,12 +479,8 @@ export function App() {
     }
     const apply = async () => {
       try {
-        setDb(
-          updateDb((draft) => {
-            if (draft.devices[mac]) draft.devices[mac].blocked = block;
-          }),
-        );
         await withBusy(() => router.setDeviceBlock(mac, block));
+        setDevices(prev => prev[mac] ? { ...prev, [mac]: { ...prev[mac], blocked: block } } : prev);
         showToast(t('done'), 'ok');
       } catch (ex) {
         reportError(ex);
@@ -513,12 +515,8 @@ export function App() {
     }
   };
 
-  const handleSaveSsid = (band: WifiBand, ssid: string) => {
-    setDb(
-      updateDb((draft) => {
-        draft.ssid[band] = ssid;
-      }),
-    );
+  const copySensitive = (value: string, label?: string) => {
+    if (window.confirm(t('clipboard_warning'))) void copyText(value, label);
   };
 
   const isBusy = busyCount > 0;
@@ -606,7 +604,7 @@ export function App() {
           ) : tab === 0 && status ? (
             <HomeTab
               status={status}
-              devices={db.devices}
+              devices={devices}
               hasCaps={hasCaps}
               supportsWifi={router.supports(CAP_WIFI)}
               supportsReboot={router.supports(CAP_REBOOT)}
@@ -621,7 +619,7 @@ export function App() {
             />
           ) : tab === 1 ? (
             <DevicesTab
-              devices={db.devices}
+              devices={devices}
               traffic={traffic}
               trafficOk={trafficOk}
               globalSpeed={db.global_speed}
@@ -639,12 +637,10 @@ export function App() {
             <WifiTab
               status={status}
               supportsWifi={router.supports(CAP_WIFI)}
-              savedSsids={db.ssid}
               busy={isBusy}
               t={t}
               onToggleWifi={handleToggleWifi}
-              onSaveSsid={handleSaveSsid}
-              onCopy={(val, label) => void copyText(val, label)}
+              onCopy={copySensitive}
               onError={(msg) => showToast(msg, 'err')}
             />
           ) : tab === 3 ? (
@@ -664,7 +660,7 @@ export function App() {
               onDirty={trackVaultChanges}
               t={t}
               onToast={showToast}
-              onCopy={(val, label) => void copyText(val, label)}
+              onCopy={copySensitive}
               onRequestResetConfirm={(onConfirm) =>
                 setConfirmState({
                   title: t('vault_reset_title'),

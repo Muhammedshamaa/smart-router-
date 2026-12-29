@@ -1,3 +1,4 @@
+import { exportBackup } from '../exportBackup';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
@@ -21,6 +22,8 @@ import {
   VaultError,
   VAULT_KEY,
   vaultRevision,
+  vaultSession,
+  type VaultSession,
   changeVaultPassword,
   emptyVault,
   exportVaultBackup,
@@ -50,7 +53,7 @@ export function VaultTab({
   onRequestResetConfirm,
 }: VaultTabProps) {
   const [fmt, setFmt] = useState<'none' | 'v2'>(() => vaultFormat());
-  const [masterPass, setMasterPass] = useState<string | null>(null);
+  const [session, setSession] = useState<VaultSession | null>(null);
   const [pw1, setPw1] = useState('');
   const [pw2, setPw2] = useState('');
   const [err, setErr] = useState('');
@@ -68,7 +71,7 @@ export function VaultTab({
   const epoch = useRef(0);
   const revision = useRef<string | null>(null);
   const [saved, setSaved] = useState(emptyVault);
-  const dirty = masterPass !== null && (saved.isp_user !== formData.isp_user ||
+  const dirty = session !== null && (saved.isp_user !== formData.isp_user ||
     saved.isp_pass !== formData.isp_pass || saved.notes !== formData.notes);
   useEffect(() => {
     onDirty(dirty);
@@ -106,11 +109,12 @@ export function VaultTab({
     try {
       const initial = emptyVault();
       const token = epoch.current;
-      const snapshot = await saveVault(pw1, initial, null, () => epoch.current === token);
+      const unlocked = await vaultSession(pw1, null);
+      const snapshot = await saveVault(unlocked, initial, null, () => epoch.current === token);
       if (epoch.current !== token) return;
       revision.current = snapshot;
       setSaved(initial);
-      setMasterPass(pw1);
+      setSession(unlocked);
       setFormData(initial);
       setFmt('v2');
       setPw1('');
@@ -130,11 +134,13 @@ export function VaultTab({
     try {
       const token = epoch.current;
       const snapshot = vaultRevision();
-      const data = await loadVault(pw1, snapshot);
+      if (snapshot === null) throw new VaultError('changed');
+      const unlocked = await vaultSession(pw1, snapshot);
+      const data = await loadVault(unlocked, snapshot);
       if (epoch.current !== token) return;
       revision.current = snapshot;
       setSaved(data);
-      setMasterPass(pw1);
+      setSession(unlocked);
       setFormData(data);
       setPw1('');
     } catch (ex) {
@@ -145,11 +151,11 @@ export function VaultTab({
   };
 
   const handleSave = async () => {
-    if (!masterPass || working || !revision.current) return;
+    if (!session || working || !revision.current) return;
     const token = epoch.current;
     setWorking(true);
     try {
-      const snapshot = await saveVault(masterPass, formData, revision.current, () => token === epoch.current);
+      const snapshot = await saveVault(session, formData, revision.current, () => token === epoch.current);
       if (token !== epoch.current) return;
       revision.current = snapshot;
       setSaved(formData);
@@ -178,10 +184,11 @@ export function VaultTab({
     try {
       const token = epoch.current;
       if (!revision.current || dirty) return;
-      const snapshot = await changeVaultPassword(oldPw, newPw1, revision.current, () => token === epoch.current);
+      const unlocked = await vaultSession(newPw1, null);
+      const snapshot = await changeVaultPassword(oldPw, unlocked, revision.current, () => token === epoch.current);
       if (epoch.current !== token) return;
       revision.current = snapshot;
-      setMasterPass(newPw1);
+      setSession(unlocked);
       setOldPw('');
       setNewPw1('');
       setNewPw2('');
@@ -194,7 +201,7 @@ export function VaultTab({
     }
   };
 
-  const handleExport = () => {
+  const handleExport = async () => {
     if (working || dirty) return;
     const raw = exportVaultBackup();
     if (raw !== revision.current) {
@@ -206,16 +213,16 @@ export function VaultTab({
       onToast(t('vault_corrupt'), 'err');
       return;
     }
-    const blob = new Blob([raw], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `smart-router-vault-${new Date().toISOString().slice(0, 10)}.enc`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    onToast(t('vault_exported'), 'ok');
+    setWorking(true);
+    try {
+      const result = await exportBackup(raw);
+      if (result === 'saved') onToast(t('vault_exported'), 'ok');
+      if (result === 'requested') onToast(t('export_requested'), 'info');
+    } catch {
+      onToast(t('storage_failed'), 'err');
+    } finally {
+      setWorking(false);
+    }
   };
 
   const restore = async () => {
@@ -253,7 +260,7 @@ export function VaultTab({
     setChangeErr('');
     setPw2('');
     setFmt(vaultFormat());
-    setMasterPass(null);
+    setSession(null);
     setFormData(emptyVault());
     setPw1('');
     setErr('');
@@ -309,7 +316,7 @@ export function VaultTab({
     <input
       ref={fileInputRef}
       type="file"
-      accept=".enc,.txt"
+      accept=".enc,.txt,application/octet-stream,text/plain"
       className="hidden"
       onChange={(e) => {
         const file = e.target.files?.[0];
@@ -400,7 +407,7 @@ export function VaultTab({
     );
   }
 
-  if (masterPass === null) {
+  if (session === null) {
     return (
       <div className="flex flex-col gap-3">
         {hiddenImportInput}
@@ -566,7 +573,14 @@ export function VaultTab({
         </div>
       </NeoCard>
 
-      <BottomSheet open={changeOpen} onClose={() => setChangeOpen(false)}>
+      <BottomSheet open={changeOpen} onClose={() => {
+        if (working) return;
+        setOldPw('');
+        setNewPw1('');
+        setNewPw2('');
+        setChangeErr('');
+        setChangeOpen(false);
+      }}>
         <SectionTitle
           icon={<KeyRound size={18} />}
           text={t('vault_change_pass')}

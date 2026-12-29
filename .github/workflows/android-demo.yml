@@ -29,6 +29,7 @@ jobs:
         run: |
           npm ci
           npx --no-install cap add android
+          python3 privacy/apply.py
       - name: Build debug APK
         working-directory: android-demo/android
         run: bash gradlew --no-daemon assembleDebug

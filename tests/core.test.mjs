@@ -126,3 +126,51 @@ test('demo enforces the total download budget across devices', async () => {
     }
   }
 });
+
+// Created with c5dacd7 and synthetic fields, before the session changes.
+const legacy = 'SRV2W:U+YbKxO6fu4Qp4xr+qI0bw==:Qg6TGxutK0gC7CJ/:5XK85YAtt5DwRfxR27kL5jGD+JOd1V1fm2GtXjbtJsflq1v6U8ubnXwyiDCP/5wbsFbkyT6kdibnDEJGjRHLaOtuHMSQZ6+4NyDrSexRXj3VTeTLnXFsFO0=';
+
+test('privacy migration removes old network metadata without touching vault or unrelated records', () => {
+  const id = 'smart_router_manager_db_v2';
+  records.set(id, JSON.stringify({lang:'en',global_speed:42,devices:{a:{name:'Example',ip:'10.0.0.1'}},
+    last:{brand:'zte',url:'http://10.0.0.1'},ssid:{'2g':'Example'}}));
+  records.set(id+'.corrupt','legacy-sample');
+  records.set(vault.VAULT_KEY,legacy);
+  records.set('unrelated','keep');
+  vault.minimizeSettings();
+  vault.minimizeSettings();
+  assert.deepEqual(JSON.parse(records.get(id)), {lang:'en',global_speed:42,last:{brand:'zte'}});
+  assert.equal(records.has(id+'.corrupt'),false);
+  assert.equal(records.get('unrelated'),'keep');
+  assert.equal(vault.exportVaultBackup(),legacy);
+});
+
+test('saving settings never persists extra fields or a device list', () => {
+  const settings = vault.loadDb();
+  const devices = vault.syncDevices([{hostname:'sample',macaddr:'AA:AA:AA:AA:AA:AA',ipaddr:'10.0.0.1'}],{});
+  assert.equal(Object.keys(devices).length,1);
+  vault.saveDb({...settings,devices,ssid:{'5g':'example'},password:'example'});
+  assert.deepEqual(JSON.parse(records.get('smart_router_manager_db_v2')),settings);
+});
+
+test('previous backup opens, edits and reopens without retaining the passphrase in session state',async()=>{
+  await vault.importVaultBackup(legacy,'legacy-test-only',()=>true);
+  const session = await vault.vaultSession('legacy-test-only',legacy);
+  assert.equal(session.key.extractable,false);
+  assert.deepEqual(Object.keys(session).sort(),['key','salt']);
+  const data = await vault.loadVault(session,legacy);
+  assert.equal(data.notes,'نسخة قديمة');
+  const updated = await vault.saveVault(session,{...data,notes:'edited'},legacy);
+  assert.notEqual(updated.split(':')[2],legacy.split(':')[2]);
+  assert.equal((await vault.loadVault('legacy-test-only')).notes,'edited');
+  const nextSession = await vault.vaultSession('new-test-only',null);
+  await vault.changeVaultPassword('legacy-test-only',nextSession,updated);
+  assert.equal((await vault.loadVault('new-test-only')).notes,'edited');
+  await assert.rejects(vault.loadVault('legacy-test-only'),{code:'wrong_password'});
+});
+
+test('an unrecognized existing vault is never presented as an empty slot', () => {
+  records.set(vault.VAULT_KEY,'unknown-format');
+  assert.notEqual(vault.vaultFormat(),'none');
+  assert.equal(vault.exportVaultBackup(),null);
+});

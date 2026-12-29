@@ -181,13 +181,7 @@ export class TpLinkDriver implements RouterDriver {
 
   constructor(initialDb?: RouterDb) {
     this.url = '';
-    if (initialDb) {
-      this.globalSpeed = initialDb.global_speed;
-      for (const [mac, dev] of Object.entries(initialDb.devices)) {
-        if (dev.blocked) this.blockedMacs.add(mac);
-        this.priorities.set(mac, dev.priority);
-      }
-    }
+    if (initialDb) this.globalSpeed = initialDb.global_speed;
   }
 
   supports(cap: Capability): boolean {

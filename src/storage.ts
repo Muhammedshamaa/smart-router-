@@ -33,15 +33,7 @@ export interface DeviceRecord {
 export interface RouterDb {
   lang: Lang;
   global_speed: number;
-  devices: Record<string, DeviceRecord>;
-  last: {
-    brand: RouterBrand;
-    url: string;
-  };
-  ssid: {
-    '2g'?: string;
-    '5g'?: string;
-  };
+  last: { brand: RouterBrand };
 }
 
 export interface VaultData {
@@ -89,38 +81,8 @@ function defaultDb(): RouterDb {
   return {
     lang: 'ar',
     global_speed: 30,
-    devices: {},
-    last: { brand: 'tplink', url: '' },
-    ssid: {},
+    last: { brand: 'tplink' },
   };
-}
-
-function normalizeDevices(raw: unknown): Record<string, DeviceRecord> {
-  const out: Record<string, DeviceRecord> = {};
-  if (!raw || typeof raw !== 'object') return out;
-  for (const [key, entry] of Object.entries(raw as Record<string, unknown>)) {
-    if (!entry || typeof entry !== 'object') continue;
-    const e = entry as Record<string, unknown>;
-    const mac = normalizeMac(String(e.mac ?? key));
-    if (!mac) continue;
-    let name = String(e.name ?? '').trim();
-    if (JUNK_NAMES.has(name.toLowerCase())) name = '';
-    let prio: PriorityLevel = 'medium';
-    if (e.priority === 'low' || e.priority === 'medium' || e.priority === 'high') {
-      prio = e.priority;
-    } else if (e.high_priority) {
-      prio = 'high';
-    }
-    out[mac] = {
-      name,
-      ip: String(e.ip ?? ''),
-      mac,
-      blocked: Boolean(e.blocked),
-      priority: prio,
-      online: Boolean(e.online),
-    };
-  }
-  return out;
 }
 
 function normalizeDb(raw: unknown): RouterDb {
@@ -129,7 +91,6 @@ function normalizeDb(raw: unknown): RouterDb {
   const data = raw as Record<string, unknown>;
   if (data.lang === 'ar' || data.lang === 'en') base.lang = data.lang;
   base.global_speed = clampSpeed(data.global_speed);
-  base.devices = normalizeDevices(data.devices);
   if (data.last && typeof data.last === 'object') {
     const last = data.last as Record<string, unknown>;
     const b = String(last.brand ?? 'tplink');
@@ -138,33 +99,22 @@ function normalizeDb(raw: unknown): RouterDb {
         b === 'tplink' || b === 'universal' || b === 'huawei' || b === 'zte'
           ? b
           : 'tplink',
-      url: '', // Never retain router URLs or embedded credentials.
     };
-  }
-  if (data.ssid && typeof data.ssid === 'object') {
-    const s = data.ssid as Record<string, unknown>;
-    if (typeof s['2g'] === 'string') base.ssid['2g'] = s['2g'];
-    if (typeof s['5g'] === 'string') base.ssid['5g'] = s['5g'];
   }
   return base;
 }
 
 export function loadDb(): RouterDb {
-  let text: string | null = null;
   try {
-    text = localStorage.getItem(DB_KEY);
-    if (!text) return defaultDb();
-    return normalizeDb(JSON.parse(text));
-  } catch {
-    if (text) {
-      try {
-        localStorage.setItem(DB_CORRUPT_BACKUP_KEY, text);
-      } catch {
-        // Ignore storage quota errors while backing up corrupt DB
-      }
-    }
-    return defaultDb();
-  }
+    return normalizeDb(JSON.parse(localStorage.getItem(DB_KEY) ?? 'null'));
+  } catch { return defaultDb(); }
+}
+
+// Rewrite only the old preferences record. Never modify the encrypted vault or other apps' keys.
+export function minimizeSettings(): void {
+  const raw = localStorage.getItem(DB_KEY);
+  if (raw !== null && raw !== JSON.stringify(loadDb())) saveDb(loadDb());
+  localStorage.removeItem(DB_CORRUPT_BACKUP_KEY);
 }
 
 export class SettingsWriteError extends Error {}
@@ -186,7 +136,9 @@ export function updateDb(mutator: (db: RouterDb) => void): RouterDb {
   return db;
 }
 
-export function syncDevices(liveDevices: LiveDeviceInput[], db: RouterDb): void {
+export function syncDevices(liveDevices: LiveDeviceInput[], previous: Record<string, DeviceRecord>) {
+  const devices: Record<string, DeviceRecord> = {};
+  for (const [mac, entry] of Object.entries(previous)) devices[mac] = { ...entry };
   const liveMacs = new Set<string>();
   for (const dev of liveDevices) {
     const mac = normalizeMac(dev.macaddr);
@@ -194,9 +146,9 @@ export function syncDevices(liveDevices: LiveDeviceInput[], db: RouterDb): void 
     liveMacs.add(mac);
     let name = String(dev.hostname ?? '').trim();
     if (!name || JUNK_NAMES.has(name.toLowerCase())) name = '';
-    const entry = db.devices[mac];
+    const entry = devices[mac];
     if (!entry) {
-      db.devices[mac] = {
+      devices[mac] = {
         name,
         ip: String(dev.ipaddr),
         mac,
@@ -210,9 +162,10 @@ export function syncDevices(liveDevices: LiveDeviceInput[], db: RouterDb): void 
       entry.online = true;
     }
   }
-  for (const [mac, entry] of Object.entries(db.devices)) {
+  for (const [mac, entry] of Object.entries(devices)) {
     if (!liveMacs.has(mac)) entry.online = false;
   }
+  return devices;
 }
 
 // ==========================================
@@ -277,8 +230,8 @@ async function deriveKey(password: string, salt: Uint8Array<ArrayBuffer>): Promi
 export function vaultFormat(): VaultFormat {
   try {
     const raw = localStorage.getItem(VAULT_KEY);
-    if (!raw) return 'none';
-    return raw.startsWith(VAULT_MAGIC + ':') ? 'v2' : 'none';
+    // Never offer to create over an unreadable or unrecognized vault.
+    return raw === null ? 'none' : 'v2';
   } catch {
     return 'none';
   }
@@ -306,14 +259,25 @@ async function commitVault(expected: string | null, next: string | null, active:
   else commit();
 }
 
+// The unlocked view holds a non-extractable Web Crypto key instead of the password.
+export interface VaultSession {
+  readonly salt: Uint8Array<ArrayBuffer>;
+  readonly key: CryptoKey;
+}
+
+export async function vaultSession(password: string, snapshot: string | null): Promise<VaultSession> {
+  if (snapshot !== null && !isValidVaultPayload(snapshot)) throw new VaultError('corrupt');
+  const salt = snapshot === null
+    ? crypto.getRandomValues(new Uint8Array(SALT_LEN))
+    : base64ToBytes(snapshot.split(':')[1]);
+  return { salt, key: await deriveKey(password, salt) };
+}
+
 export async function saveVault(
-  password: string, data: VaultData, expected: string | null, active = () => true,
+  password: string | VaultSession, data: VaultData, expected: string | null, active = () => true,
 ): Promise<string> {
-  const salt = new Uint8Array(new ArrayBuffer(SALT_LEN));
-  const nonce = new Uint8Array(new ArrayBuffer(NONCE_LEN));
-  crypto.getRandomValues(salt);
-  crypto.getRandomValues(nonce);
-  const key = await deriveKey(password, salt);
+  const {salt, key} = typeof password === 'string' ? await vaultSession(password, null) : password;
+  const nonce = crypto.getRandomValues(new Uint8Array(NONCE_LEN));
   const encoded = new TextEncoder().encode(JSON.stringify(data));
   const ctBuffer = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, key, encoded);
   const ct = new Uint8Array(ctBuffer);
@@ -322,13 +286,13 @@ export async function saveVault(
   return packed;
 }
 
-export async function loadVault(password: string, revision = vaultRevision()): Promise<VaultData> {
+export async function loadVault(password: string | VaultSession, revision = vaultRevision()): Promise<VaultData> {
   const data = await decodeVault(revision, password);
   if (revision !== vaultRevision()) throw new VaultError('changed');
   return data;
 }
 
-async function decodeVault(raw: string | null, password: string): Promise<VaultData> {
+async function decodeVault(raw: string | null, password: string | VaultSession): Promise<VaultData> {
   if (!raw || !isValidVaultPayload(raw)) {
     throw new VaultError('corrupt');
   }
@@ -347,7 +311,7 @@ async function decodeVault(raw: string | null, password: string): Promise<VaultD
 
   let plainBuffer: ArrayBuffer;
   try {
-    const key = await deriveKey(password, salt);
+    const key = typeof password === 'string' ? await deriveKey(password, salt) : password.key;
     plainBuffer = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: nonce }, key, ct);
   } catch (err) {
     if (err instanceof DOMException && err.name === 'OperationError') {
@@ -367,7 +331,7 @@ async function decodeVault(raw: string | null, password: string): Promise<VaultD
 }
 
 export async function changeVaultPassword(
-  oldPassword: string, newPassword: string, expected: string, active = () => true,
+  oldPassword: string, newPassword: string | VaultSession, expected: string, active = () => true,
 ): Promise<string> {
   const data = await loadVault(oldPassword, expected);
   return saveVault(newPassword, data, expected, active);

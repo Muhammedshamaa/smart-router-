@@ -173,6 +173,12 @@ export function NeoField({
 }: FieldProps) {
   const [reveal, setReveal] = useState(false);
   const isPassword = type === 'password';
+  useEffect(() => {
+    if (!reveal) return;
+    const timer = window.setTimeout(() => setReveal(false), 10_000);
+    return () => window.clearTimeout(timer);
+  }, [reveal]);
+  useEffect(() => { if (!value) setReveal(false); }, [value]);
   const resolvedType = isPassword ? (reveal ? 'text' : 'password') : type;
 
   return (
@@ -189,6 +195,9 @@ export function NeoField({
         <input
           aria-label={label}
           type={resolvedType}
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
           inputMode={inputMode}
           value={value}
           onChange={(e) => onChange(e.target.value)}

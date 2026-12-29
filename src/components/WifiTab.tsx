@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Copy, QrCode, Wifi } from 'lucide-react';
 import {
   COLORS,
@@ -15,11 +15,9 @@ import type { TranslationKey } from '../strings';
 interface WifiTabProps {
   status: UnifiedStatus | null;
   supportsWifi: boolean;
-  savedSsids: { '2g'?: string; '5g'?: string };
   busy: boolean;
   t: (key: TranslationKey, params?: Record<string, string | number>) => string;
   onToggleWifi: (band: WifiBand, next: boolean) => void;
-  onSaveSsid: (band: WifiBand, ssid: string) => void;
   onCopy: (value: string, label?: string) => void;
   onError: (msg: string) => void;
 }
@@ -27,31 +25,54 @@ interface WifiTabProps {
 export function WifiTab({
   status,
   supportsWifi,
-  savedSsids,
   busy,
   t,
   onToggleWifi,
-  onSaveSsid,
   onCopy,
   onError,
 }: WifiTabProps) {
   const [band, setBand] = useState<WifiBand>('2g');
-  const [ssid, setSsid] = useState(savedSsids['2g'] ?? '');
+  const [ssid, setSsid] = useState('');
   const [ssidError, setSsidError] = useState('');
   const [password, setPassword] = useState('');
   const [hidden, setHidden] = useState(false);
   const [qrResult, setQrResult] = useState<{
     dataUrl: string;
     ssid: string;
-    password: string;
   } | null>(null);
 
-  const handleBandChange = (nextBand: WifiBand) => {
-    setBand(nextBand);
-    setSsid(savedSsids[nextBand] ?? '');
-    setPassword('');
-    setSsidError('');
+  const generation = useRef(0);
+  const invalidate = () => {
+    generation.current++;
     setQrResult(null);
+  };
+  const clearWifi = () => {
+    invalidate();
+    setSsid('');
+    setPassword('');
+    setHidden(false);
+    setSsidError('');
+  };
+  useEffect(() => {
+    const hide = () => { if (document.hidden) clearWifi(); };
+    document.addEventListener('visibilitychange', hide);
+    window.addEventListener('pagehide', clearWifi);
+    return () => {
+      generation.current++;
+      document.removeEventListener('visibilitychange', hide);
+      window.removeEventListener('pagehide', clearWifi);
+    };
+  }, []);
+  useEffect(() => {
+    if (!qrResult) return;
+    const timer = window.setTimeout(clearWifi, 60_000);
+    return () => window.clearTimeout(timer);
+  }, [qrResult]);
+
+  const handleBandChange = (nextBand: WifiBand) => {
+    if (nextBand === band) return;
+    setBand(nextBand);
+    clearWifi();
   };
 
   const handleGenerate = async () => {
@@ -60,13 +81,12 @@ export function WifiTab({
       return;
     }
     setSsidError('');
+    const token = ++generation.current;
     try {
       const dataUrl = await generateWifiQrDataUrl(ssid, password, hidden);
-      onSaveSsid(band, ssid);
-      setQrResult({ dataUrl, ssid: ssid, password });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      onError(`${t('err_other')}\n${msg}`);
+      if (token === generation.current) setQrResult({ dataUrl, ssid });
+    } catch {
+      if (token === generation.current) onError(t('err_other'));
     }
   };
 
@@ -137,7 +157,7 @@ export function WifiTab({
             onChange={(v) => {
               setSsid(v);
               setSsidError('');
-              setQrResult(null);
+              invalidate();
             }}
             error={ssidError}
           />
@@ -147,7 +167,7 @@ export function WifiTab({
             value={password}
             onChange={(v) => {
               setPassword(v);
-              setQrResult(null);
+              invalidate();
             }}
             type="password"
             showLabel={t('show_password')}
@@ -164,7 +184,7 @@ export function WifiTab({
               activeColor="rgba(235, 72, 108, 0.85)"
               onChange={(next) => {
                 setHidden(next);
-                setQrResult(null);
+                invalidate();
               }}
             />
           </div>
@@ -191,11 +211,11 @@ export function WifiTab({
                 />
               </div>
               <p className="text-[13px] text-[#4a5b73] font-medium">{qrResult.ssid}</p>
-              {qrResult.password && (
+              {password && (
                 <NeoButton
                   bg={COLORS.WHITE}
                   icon={<Copy size={18} />}
-                  onClick={() => onCopy(qrResult.password, t('wifi_password'))}
+                  onClick={() => onCopy(password, t('wifi_password'))}
                 >
                   {t('copy_password')}
                 </NeoButton>
@@ -203,7 +223,10 @@ export function WifiTab({
             </div>
           )}
 
-          <p className="text-[11px] text-[#4a5b73]">{t('qr_privacy')}</p>
+          {(ssid || password || qrResult) && (
+            <NeoButton bg={COLORS.WHITE} onClick={clearWifi}>{t('clear_wifi')}</NeoButton>
+          )}
+          <p className="text-[12px] text-[#4a5b73]">{t('qr_privacy')}</p>
         </div>
       </NeoCard>
     </div>
