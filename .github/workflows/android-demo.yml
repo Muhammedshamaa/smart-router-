@@ -2,7 +2,7 @@ name: Smart Router Android demo
 on:
   workflow_dispatch:
   push:
-    branches: [main, development/vault-and-demo-v2, development/vr600-compatibility]
+    branches: [main, development/vault-and-demo-v2, development/vr600-compatibility, development/vr600-reader]
 permissions:
   contents: read
 jobs:
@@ -39,7 +39,7 @@ jobs:
         run: bash gradlew --no-daemon assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: Smart-Router-Demo
+          name: Smart-Router-Reader
           path: android-demo/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7

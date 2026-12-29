@@ -12,7 +12,7 @@ export function LocalRouter({ t }: Props) {
   const bridge = androidNetwork();
   const [info, setInfo] = useState<NetworkInfo>({state: bridge ? 'reading' : 'web'});
   const [address, setAddress] = useState('');
-  const [result, setResult] = useState<CheckResult | 'checking' | null>(null);
+  const [result, setResult] = useState<CheckResult | 'readerError' | 'checking' | null>(null);
   const epoch = useRef(0);
   const url = localAdminUrl(address);
   const scheme = info.state === 'ready' ? gatewayScheme(info, address) : null;
@@ -52,6 +52,19 @@ export function LocalRouter({ t }: Props) {
       document.removeEventListener('visibilitychange', update);
     };
   }, [bridge]);
+
+  async function openReader() {
+    if (!bridge || info.state !== 'ready' || scheme !== 'http' || result !== 'reachable'
+        || info.gateway !== '192.168.1.1' || !window.confirm(t('reader_warn'))) return;
+    const token = ++epoch.current;
+    try {
+      await bridge.nativePromise('LocalNetwork', 'openReader', {
+        phone: info.phone, gateway: info.gateway, networkId: info.networkId, language: t('reader_language'),
+      });
+    } catch {
+      if (token === epoch.current) setResult('readerError');
+    }
+  }
 
   async function check() {
     if (!bridge || info.state !== 'ready' || !scheme) return;
@@ -113,8 +126,12 @@ export function LocalRouter({ t }: Props) {
               </NeoButton>}
               {info.state === 'ready' && !scheme && <p className="text-xs">{t('net_manual')}</p>}
               {result && result !== 'checking' && <p role="status" className="text-sm font-semibold">
-                {t(`net_${result}`)}
+                {result === 'readerError' ? t('reader_error') : t(`net_${result}`)}
               </p>}
+              {info.state === 'ready' && info.gateway === '192.168.1.1' && scheme === 'http'
+                && result === 'reachable' && <NeoButton bg={COLORS.MINT} fullWidth onClick={() => void openReader()}>
+                  {t('reader_open')}
+                </NeoButton>}
               <a href={url} target="_blank" rel="noopener noreferrer"
                 className="neo-btn bg-sky-200/70 flex items-center justify-center gap-2">
                 <ExternalLink size={16} />{t('open_router_page')}

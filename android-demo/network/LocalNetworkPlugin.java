@@ -34,7 +34,7 @@ public class LocalNetworkPlugin extends Plugin {
         return (ConnectivityManager) getContext().getSystemService(Context.CONNECTIVITY_SERVICE);
     }
 
-    private static final class Snapshot {
+    static final class Snapshot {
         final String state;
         final Network network;
         final InetAddress gateway;
@@ -68,9 +68,33 @@ public class LocalNetworkPlugin extends Plugin {
         }
     }
 
-    private Snapshot snapshot() {
+    private Snapshot snapshot() { return snapshot(manager()); }
+
+    @PluginMethod
+    public void openReader(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            try {
+                Snapshot route = snapshot();
+                if (Build.VERSION.SDK_INT < 28 || paused || !route.matches(call)
+                        || !"192.168.1.1".equals(route.gateway.getHostAddress())) {
+                    call.reject("Reader unavailable");
+                    return;
+                }
+                android.content.Intent intent = new android.content.Intent(getActivity(), ReaderActivity.class);
+                intent.putExtra("network", route.network.getNetworkHandle());
+                intent.putExtra("phone", route.phone);
+                intent.putExtra("arabic", "ar".equals(call.getString("language")));
+                getActivity().startActivity(intent);
+                call.resolve();
+            } catch (RuntimeException error) {
+                call.reject("Reader unavailable");
+            }
+        });
+    }
+
+    static Snapshot snapshot(ConnectivityManager cm) {
         try {
-            ConnectivityManager cm = manager();
+
             Network net = cm.getActiveNetwork();
             if (net == null) return new Snapshot("offline");
             NetworkCapabilities caps = cm.getNetworkCapabilities(net);

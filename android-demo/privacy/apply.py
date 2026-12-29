@@ -24,7 +24,7 @@ for name, value in {'allowBackup':'false', 'fullBackupContent':'@xml/backup_rule
                     'dataExtractionRules':'@xml/data_extraction_rules',
                     'usesCleartextTraffic':'false'}.items():
     app.set(f'{{{ns}}}{name}', value)
-tree.write(manifest, encoding='utf-8', xml_declaration=True)
+
 
 def exclude_data(element):
     for domain in ['root', 'file', 'database', 'sharedpref', 'external',
@@ -39,3 +39,32 @@ current = ET.Element('data-extraction-rules')
 for destination in ['cloud-backup', 'device-transfer']:
     exclude_data(ET.SubElement(current, destination))
 ET.ElementTree(current).write(xml / 'data_extraction_rules.xml')
+
+# Use a separate installation for the experimental HTTP reader, away from existing vaults.
+gradle = main.parents[1] / 'build.gradle'
+original = 'applicationId "com.muhammedshamaa.smartrouter.demo"'
+reader_id = 'applicationId "com.muhammedshamaa.smartrouter.demo.reader"'
+content = gradle.read_text().replace(original, reader_id)
+if reader_id not in content:
+    raise RuntimeError('Unexpected Android application ID')
+gradle.write_text(content)
+assets = main / 'assets'
+assets.mkdir(exist_ok=True)
+copyfile(here.parent / 'network/reader.js', assets / 'reader.js')
+activity = 'com.muhammedshamaa.smartrouter.demo.ReaderActivity'
+if not any(tag.get(attr) == activity for tag in app.findall('activity')):
+    ET.SubElement(app, 'activity', {attr: activity, f'{{{ns}}}exported':'false',
+        f'{{{ns}}}process':':reader', f'{{{ns}}}theme':'@android:style/Theme.Material.Light.NoActionBar'})
+app.set(f'{{{ns}}}networkSecurityConfig','@xml/router_network')
+app.set(f'{{{ns}}}label','Smart Router Reader')
+(xml / 'router_network.xml').write_text("""<network-security-config>
+    <base-config cleartextTrafficPermitted="false"/>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">192.168.1.1</domain>
+    </domain-config>
+</network-security-config>""")
+
+for tag in app.findall('activity'):
+    if tag.get(attr, '').endswith('.MainActivity'):
+        tag.set(f'{{{ns}}}label', 'Smart Router Reader')
+tree.write(manifest, encoding='utf-8', xml_declaration=True)
