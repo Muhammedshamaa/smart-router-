@@ -29,6 +29,8 @@ import { VaultTab } from './components/VaultTab';
 import {
   loadDb,
   syncDevices,
+  saveDb,
+  SettingsWriteError,
   updateDb,
   type PriorityLevel,
   type RouterBrand,
@@ -133,14 +135,12 @@ export function App() {
     [],
   );
 
-  useEffect(() => {
-    const notify = () => showToast(t("storage_failed"), "err");
-    window.addEventListener("settings-write-failed", notify);
-    return () => window.removeEventListener("settings-write-failed", notify);
-  }, [showToast, t]);
+  const vaultDirty = useRef(false);
+  const trackVaultChanges = useCallback((dirty: boolean) => { vaultDirty.current = dirty; }, []);
 
   const errText = useCallback(
     (ex: unknown): string => {
+      if (ex instanceof SettingsWriteError) return t('storage_failed');
       if (ex instanceof RouterError) {
         if (ex.kind === 'input' && ex.detail === 'bad protocol') {
           return t('err_bad_protocol');
@@ -235,13 +235,15 @@ export function App() {
       const token = navTokenRef.current;
       const st = await drv.getStatus();
       if (token !== navTokenRef.current) return st;
-      const updated = syncDevices(st.devices);
+      const updated = loadDb();
+      syncDevices(st.devices, updated);
+      try { saveDb(updated); } catch { showToast(t('storage_failed'), 'err'); }
       setDb(updated);
       setStatus(st);
       statusTsRef.current = Date.now();
       return st;
     },
-    [status],
+    [status, showToast, t],
   );
 
   const loadTab = useCallback(
@@ -360,12 +362,10 @@ export function App() {
 
   const handleToggleLang = () => {
     const next: Lang = lang === 'ar' ? 'en' : 'ar';
-    setLang(next);
-    setDb(
-      updateDb((draft) => {
-        draft.lang = next;
-      }),
-    );
+    try {
+      setDb(updateDb(draft => { draft.lang = next; }));
+      setLang(next);
+    } catch (ex) { reportError(ex); }
   };
 
   const handleLogin = async (brand: RouterBrand) => {
@@ -378,10 +378,9 @@ export function App() {
       throw new Error(errText(ex));
     }
 
-    const updated = updateDb((draft) => {
-      draft.last = { brand, url: drv.url };
-    });
-    setDb(updated);
+    try {
+      setDb(updateDb(draft => { draft.last = { brand, url: drv.url }; }));
+    } catch (ex) { reportError(ex); }
     setMyIp(getLocalIp());
     setLoginMessage(null);
     setRouter(drv);
@@ -454,12 +453,12 @@ export function App() {
   const handleSetPriority = async (mac: string, level: PriorityLevel) => {
     if (!router) return;
     try {
-      await withBusy(() => router.setDevicePriority(mac, level));
       setDb(
         updateDb((draft) => {
           if (draft.devices[mac]) draft.devices[mac].priority = level;
         }),
       );
+      await withBusy(() => router.setDevicePriority(mac, level));
       showToast(t('prio_set', { level: t(`prio_${level}` as TranslationKey) }), 'ok');
     } catch (ex) {
       reportError(ex);
@@ -474,12 +473,12 @@ export function App() {
     }
     const apply = async () => {
       try {
-        await withBusy(() => router.setDeviceBlock(mac, block));
         setDb(
           updateDb((draft) => {
             if (draft.devices[mac]) draft.devices[mac].blocked = block;
           }),
         );
+        await withBusy(() => router.setDeviceBlock(mac, block));
         showToast(t('done'), 'ok');
       } catch (ex) {
         reportError(ex);
@@ -501,12 +500,13 @@ export function App() {
   const handleSaveGlobalSpeed = async (val: number) => {
     if (!router) return;
     try {
-      await withBusy(() => router.setGlobalSpeed(val));
       setDb(
         updateDb((draft) => {
           draft.global_speed = val;
         }),
       );
+      await withBusy(() => router.setGlobalSpeed(val));
+      if (router.simulated) setTraffic(await router.getDevicesTraffic());
       showToast(t('speed_applied', { val, unit: t('mbps') }), 'ok');
     } catch (ex) {
       reportError(ex);
@@ -661,6 +661,7 @@ export function App() {
             />
           ) : tab === 4 ? (
             <VaultTab
+              onDirty={trackVaultChanges}
               t={t}
               onToast={showToast}
               onCopy={(val, label) => void copyText(val, label)}
@@ -687,7 +688,11 @@ export function App() {
                     <button
                       key={id}
                       type="button"
-                      onClick={() => void loadTab(router, id)}
+                      onClick={() => {
+                        if (active) return;
+                        if (vaultDirty.current && !window.confirm(t('discard_changes'))) return;
+                        void loadTab(router, id);
+                      }}
                       className="flex flex-col items-center justify-center gap-1 cursor-pointer transition-transform active:scale-95"
                     >
                       <span

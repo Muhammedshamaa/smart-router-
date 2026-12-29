@@ -18,7 +18,7 @@ import {
   Pill,
   SectionTitle,
 } from './NeoUI';
-import type { DeviceRecord, PriorityLevel } from '../storage';
+import { parseSpeed, type DeviceRecord, type PriorityLevel } from '../storage';
 import { fmtRate, type TrafficSample } from '../routerDrivers';
 import type { TranslationKey } from '../strings';
 
@@ -60,7 +60,7 @@ export function DevicesTab({
   const [selectedMac, setSelectedMac] = useState<string | null>(null);
   const [speedOpen, setSpeedOpen] = useState(false);
   const [draftSpeed, setDraftSpeed] = useState(String(globalSpeed));
-  const [speedError, setSpeedError] = useState('');
+  const draftNumeric = parseSpeed(draftSpeed);
 
   const allList = useMemo(() => Object.values(devices), [devices]);
 
@@ -93,23 +93,17 @@ export function DevicesTab({
 
   const openSpeedSheet = () => {
     setDraftSpeed(String(globalSpeed));
-    setSpeedError('');
     setSpeedOpen(true);
   };
 
   const handleSaveSpeed = async () => {
-    const val = Number.parseInt(draftSpeed, 10);
-    if (!Number.isFinite(val) || val < 1 || val > 1000) {
-      setSpeedError(t('invalid_number'));
-      return;
-    }
+    if (draftNumeric === null) return;
     setSpeedOpen(false);
-    await onSaveGlobalSpeed(val);
+    await onSaveGlobalSpeed(draftNumeric);
   };
 
-  const draftNumeric = Number.parseInt(draftSpeed, 10);
   const sliderVal =
-    Number.isFinite(draftNumeric) ? Math.min(Math.max(draftNumeric, 1), 100) : Math.min(Math.max(globalSpeed, 1), 100);
+    draftNumeric !== null ? Math.min(Math.max(draftNumeric, 1), 100) : Math.min(Math.max(globalSpeed, 1), 100);
 
   return (
     <div className="flex flex-col gap-3">
@@ -310,7 +304,7 @@ export function DevicesTab({
           bg={COLORS.CORAL}
         />
         <p className="text-[22px] font-bold text-[#14213d]">
-          {Number.isFinite(draftNumeric) ? draftNumeric : globalSpeed} {t('mbps')}
+          {draftNumeric !== null ? draftNumeric : globalSpeed} {t('mbps')}
         </p>
         <input
           type="range"
@@ -320,7 +314,6 @@ export function DevicesTab({
           value={sliderVal}
           onChange={(e) => {
             setDraftSpeed(e.target.value);
-            setSpeedError('');
           }}
           className="w-full accent-[#06D6A0] cursor-pointer h-2"
         />
@@ -332,29 +325,21 @@ export function DevicesTab({
           <input
             type="text"
             inputMode="numeric"
-            pattern="[0-9]*"
-            maxLength={4}
+            aria-label={t('manual_speed')}
+            aria-invalid={draftNumeric === null}
             value={draftSpeed}
-            onChange={(e) => {
-              const cleaned = e.target.value.replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 1632));
-              if (!/^[0-9]*$/.test(cleaned)) {
-                setDraftSpeed('');
-                setSpeedError(t('invalid_number'));
-                return;
-              }
-              setDraftSpeed(cleaned);
-              setSpeedError('');
-            }}
+            onChange={e => setDraftSpeed(e.target.value)}
             className="neo-input w-full py-3 px-3.5"
           />
-          {speedError && (
-            <p className="text-[12px] font-bold text-[#c81e45] mt-1">{speedError}</p>
+          {draftNumeric === null && (
+            <p className="text-[12px] font-bold text-[#c81e45] mt-1">{t('invalid_number')}</p>
           )}
         </div>
         <div className="flex items-center gap-2 mt-1">
           <NeoButton
             bg={COLORS.MINT}
             icon={<CheckCircle2 size={18} />}
+            disabled={draftNumeric === null}
             onClick={() => void handleSaveSpeed()}
             fullWidth
             className="flex-1"

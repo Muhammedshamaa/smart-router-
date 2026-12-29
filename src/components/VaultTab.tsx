@@ -19,6 +19,8 @@ import {
 import {
   MIN_VAULT_PASSWORD_LENGTH,
   VaultError,
+  VAULT_KEY,
+  vaultRevision,
   changeVaultPassword,
   emptyVault,
   exportVaultBackup,
@@ -33,6 +35,7 @@ import {
 import type { TranslationKey } from '../strings';
 
 interface VaultTabProps {
+  onDirty: (dirty: boolean) => void;
   t: (key: TranslationKey, params?: Record<string, string | number>) => string;
   onToast: (text: string, kind?: 'ok' | 'warn' | 'err' | 'info') => void;
   onCopy: (value: string, label?: string) => void;
@@ -40,6 +43,7 @@ interface VaultTabProps {
 }
 
 export function VaultTab({
+  onDirty,
   t,
   onToast,
   onCopy,
@@ -62,6 +66,14 @@ export function VaultTab({
   const [changeErr, setChangeErr] = useState('');
 
   const epoch = useRef(0);
+  const revision = useRef<string | null>(null);
+  const [saved, setSaved] = useState(emptyVault);
+  const dirty = masterPass !== null && (saved.isp_user !== formData.isp_user ||
+    saved.isp_pass !== formData.isp_pass || saved.notes !== formData.notes);
+  useEffect(() => {
+    onDirty(dirty);
+    return () => onDirty(false);
+  }, [dirty, onDirty]);
   const [pending, setPending] = useState<File | null>(null);
   const [legacy, setLegacy] = useState(hasLegacyBackup);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -72,9 +84,11 @@ export function VaultTab({
 
   const vaultErrMessage = (ex: unknown): string => {
     if (ex instanceof VaultError) {
+      if (ex.code === 'changed') return t('vault_changed');
+      if (ex.code === 'unreadable') return t('storage_failed');
       return ex.code === 'wrong_password' ? t('vault_wrong_pass') : t('vault_corrupt');
     }
-    return t('vault_corrupt');
+    return t('storage_failed');
   };
 
   const handleCreate = async () => {
@@ -92,16 +106,18 @@ export function VaultTab({
     try {
       const initial = emptyVault();
       const token = epoch.current;
-      await saveVault(pw1, initial);
+      const snapshot = await saveVault(pw1, initial, null, () => epoch.current === token);
       if (epoch.current !== token) return;
+      revision.current = snapshot;
+      setSaved(initial);
       setMasterPass(pw1);
       setFormData(initial);
       setFmt('v2');
       setPw1('');
       setPw2('');
       onToast(t('vault_ready'), 'ok');
-    } catch {
-      setErr(t('vault_corrupt'));
+    } catch (ex) {
+      setErr(vaultErrMessage(ex));
     } finally {
       setWorking(false);
     }
@@ -113,8 +129,11 @@ export function VaultTab({
     setErr('');
     try {
       const token = epoch.current;
-      const data = await loadVault(pw1);
+      const snapshot = vaultRevision();
+      const data = await loadVault(pw1, snapshot);
       if (epoch.current !== token) return;
+      revision.current = snapshot;
+      setSaved(data);
       setMasterPass(pw1);
       setFormData(data);
       setPw1('');
@@ -126,15 +145,19 @@ export function VaultTab({
   };
 
   const handleSave = async () => {
-    if (!masterPass) return;
-    if (working) return;
+    if (!masterPass || working || !revision.current) return;
+    const token = epoch.current;
     setWorking(true);
     try {
-      await saveVault(masterPass, formData);
+      const snapshot = await saveVault(masterPass, formData, revision.current, () => token === epoch.current);
+      if (token !== epoch.current) return;
+      revision.current = snapshot;
+      setSaved(formData);
       onToast(t('vault_saved'), 'ok');
     } catch (ex) {
-      const msg = ex instanceof Error ? ex.message : String(ex);
-      onToast(`${t('err_other')}\n${msg}`, 'err');
+      if (token !== epoch.current) return;
+      if (ex instanceof VaultError && ex.code === 'changed') handleLock();
+      onToast(vaultErrMessage(ex), 'err');
     } finally {
       setWorking(false);
     }
@@ -154,8 +177,10 @@ export function VaultTab({
     setChangeErr('');
     try {
       const token = epoch.current;
-      await changeVaultPassword(oldPw, newPw1);
+      if (!revision.current || dirty) return;
+      const snapshot = await changeVaultPassword(oldPw, newPw1, revision.current, () => token === epoch.current);
       if (epoch.current !== token) return;
+      revision.current = snapshot;
       setMasterPass(newPw1);
       setOldPw('');
       setNewPw1('');
@@ -170,7 +195,13 @@ export function VaultTab({
   };
 
   const handleExport = () => {
+    if (working || dirty) return;
     const raw = exportVaultBackup();
+    if (raw !== revision.current) {
+      handleLock();
+      onToast(t('vault_changed'), 'warn');
+      return;
+    }
     if (!raw) {
       onToast(t('vault_corrupt'), 'err');
       return;
@@ -196,7 +227,7 @@ export function VaultTab({
     try {
       const text = await pending.text();
       const accepted = await importVaultBackup(text, pw1, () =>
-        token === epoch.current && window.confirm(t('restore_confirm')));
+        token === epoch.current && window.confirm(t('restore_confirm')), () => token === epoch.current);
       if (!accepted || token !== epoch.current) return;
       handleLock();
       setFmt('v2');
@@ -211,6 +242,9 @@ export function VaultTab({
 
   const handleLock = () => {
     epoch.current++;
+    revision.current = null;
+    setSaved(emptyVault());
+    setLegacy(hasLegacyBackup());
     setPending(null);
     setChangeOpen(false);
     setOldPw('');
@@ -231,6 +265,12 @@ export function VaultTab({
       window.clearTimeout(timer);
       timer = window.setTimeout(handleLock, 5 * 60_000);
     };
+    const changed = (event: StorageEvent) => {
+      if (event.key !== VAULT_KEY && event.key !== null) return;
+      handleLock();
+      onToast(t('vault_changed'), 'warn');
+    };
+    window.addEventListener('storage', changed);
     const hide = () => { if (document.hidden) handleLock(); };
     restart();
     document.addEventListener('visibilitychange', hide);
@@ -242,25 +282,26 @@ export function VaultTab({
       epoch.current++;
       window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', hide);
+      window.removeEventListener('storage', changed);
       window.removeEventListener('pagehide', handleLock);
       window.removeEventListener('pointerdown', restart);
       window.removeEventListener('keydown', restart);
       window.removeEventListener('input', restart);
     };
-  }, []);
+  }, [onToast, t]);
 
   const askReset = () => {
-    onRequestResetConfirm(() => {
-      try { resetVault(); }
-      catch { onToast(t('storage_failed'), 'err'); return; }
-      setLegacy(false);
-      setMasterPass(null);
-      setFormData(emptyVault());
-      setPw1('');
-      setPw2('');
-      setErr('');
-      setFmt('none');
-      onToast(t('vault_reset_done'), 'warn');
+    let expected: string | null;
+    try { expected = vaultRevision(); }
+    catch { onToast(t('storage_failed'), 'err'); return; }
+    const token = epoch.current;
+    onRequestResetConfirm(async () => {
+      if (token !== epoch.current) return;
+      try {
+        await resetVault(expected, () => token === epoch.current);
+        handleLock();
+        onToast(t('vault_reset_done'), 'warn');
+      } catch (ex) { onToast(vaultErrMessage(ex), 'err'); }
     });
   };
 
@@ -425,6 +466,7 @@ export function VaultTab({
           <SectionTitle icon={<LockOpen size={18} />} text={t('vault_title')} bg={COLORS.PURPLE} />
           <p className="text-[12px] text-[#14213d]/80">{t('vault_sub')}</p>
 
+          {dirty && <p role="status" className="text-sm font-bold">{t('vault_dirty')}</p>}
           <div className="flex items-end gap-1.5">
             <div className="flex-1 min-w-0">
               <NeoField
@@ -484,7 +526,8 @@ export function VaultTab({
             <NeoButton
               bg={COLORS.WHITE}
               icon={<Lock size={18} />}
-              onClick={handleLock}
+              disabled={working}
+              onClick={() => { if (!dirty || window.confirm(t('discard_changes'))) handleLock(); }}
               fullWidth
               className="flex-1"
             >
@@ -495,6 +538,7 @@ export function VaultTab({
           <div className="flex items-center gap-2">
             <NeoButton
               bg={COLORS.YELLOW}
+              disabled={dirty || working}
               icon={<KeyRound size={18} />}
               onClick={() => {
                 setOldPw('');
@@ -511,6 +555,7 @@ export function VaultTab({
             <NeoButton
               bg={COLORS.WHITE}
               icon={<Download size={18} />}
+              disabled={dirty || working}
               onClick={handleExport}
               fullWidth
               className="flex-1"

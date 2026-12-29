@@ -256,6 +256,13 @@ export class TpLinkDriver implements RouterDriver {
         cumulative: false,
       };
     }
+    // Samples are bytes/sec, while the configured download limit is decimal Mbps.
+    const samples = Object.values(out);
+    const total = samples.reduce((sum, sample) => sum + sample.down, 0);
+    const budget = this.globalSpeed * 125_000;
+    if (total > budget) {
+      for (const sample of samples) sample.down = Math.floor(sample.down * budget / total);
+    }
     return out;
   }
 
@@ -272,7 +279,6 @@ export class TpLinkDriver implements RouterDriver {
   }
 
   async setGlobalSpeed(mbps: number): Promise<void> {
-    await delay(180);
     this.globalSpeed = mbps;
   }
 

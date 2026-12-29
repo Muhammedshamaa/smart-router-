@@ -25,23 +25,23 @@ test('opens private IPv4 origins only', () => {
 });
 
 test('reset removes both keys and preserves unrelated data', async () => {
-  await vault.saveVault(password,original);
+  await vault.saveVault(password,original,vault.vaultRevision());
   records.set('smart_router_manager_vault_v2.bak',vault.exportVaultBackup());
   records.set('other','unchanged');
-  vault.resetVault();
+  await vault.resetVault();
   assert.deepEqual([...records],[['other','unchanged']]);
 });
 
 test('silent deletion failure is reported', async () => {
-  await vault.saveVault(password,original);
+  await vault.saveVault(password,original,vault.vaultRevision());
   localStorage.removeItem = () => {};
-  assert.throws(vault.resetVault);
+  await assert.rejects(vault.resetVault());
 });
 
 test('verify before confirming and preserve original on cancel or failure', async () => {
-  await vault.saveVault(password,replacement);
+  await vault.saveVault(password,replacement,null);
   const file = vault.exportVaultBackup();
-  await vault.saveVault(password,original);
+  await vault.saveVault(password,original,vault.vaultRevision());
   const previous = vault.exportVaultBackup();
   let confirmations = 0;
   const cancel = () => { confirmations++; return false; };
@@ -56,8 +56,73 @@ test('verify before confirming and preserve original on cancel or failure', asyn
 });
 
 test('failed write preserves active data', async () => {
-  await vault.saveVault(password,original);
+  await vault.saveVault(password,original,vault.vaultRevision());
   localStorage.setItem = () => {throw new Error('full');};
   await assert.rejects(vault.importVaultBackup(vault.exportVaultBackup(),password,()=>true));
   assert.deepEqual(await vault.loadVault(password),original);
+});
+
+test('reset invalidates stale edits even if storage events are delayed', async () => {
+  const revision = await vault.saveVault(password,original,null);
+  await vault.resetVault(revision);
+  await assert.rejects(vault.saveVault(password,replacement,revision), {code:'changed'});
+  assert.equal(vault.vaultRevision(),null);
+});
+
+test('concurrent edits from one revision cannot both commit', async () => {
+  const revision = await vault.saveVault(password,original,null);
+  const results = await Promise.allSettled(['a','b'].map(notes =>
+    vault.saveVault(password,{...original,notes},revision)));
+  assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+  assert.equal(results.find(r=>r.status==='rejected').reason.code,'changed');
+  await assert.rejects(vault.resetVault(revision),{code:'changed'});
+});
+
+test('locking while a save is pending prevents that write', async () => {
+  const revision = await vault.saveVault(password,original,null);
+  let active = true;
+  const writing = vault.saveVault(password,replacement,revision,()=>active);
+  active = false;
+  await assert.rejects(writing,{code:'changed'});
+  assert.equal(vault.vaultRevision(),revision);
+});
+
+test('password change invalidates older sessions', async () => {
+  const revision = await vault.saveVault(password,original,null);
+  await vault.changeVaultPassword(password,'other-password',revision);
+  await assert.rejects(vault.saveVault(password,replacement,revision),{code:'changed'});
+  assert.deepEqual(await vault.loadVault('other-password'),original);
+});
+
+test('failed and silently ignored settings writes cannot report success', () => {
+  const update = global_speed => vault.updateDb(db => { db.global_speed = global_speed; });
+  update(1);
+  localStorage.setItem = () => {};
+  assert.throws(()=>update(37),vault.SettingsWriteError);
+  localStorage.setItem = () => { throw new Error('quota'); };
+  assert.throws(()=>update(37),vault.SettingsWriteError);
+  assert.equal(vault.loadDb().global_speed,1);
+});
+
+test('speed validates the entire string, including Arabic digits', () => {
+  for (const bad of ['','1.5','١٫٥','0','1001','10000','-5','2e2','37x',' 4'])
+    assert.equal(vault.parseSpeed(bad),null);
+  for (const [input,n] of [['١',1],['۲۵',25],['1000',1000],['٣٧',37]])
+    assert.equal(vault.parseSpeed(input),n);
+});
+
+test('demo enforces the total download budget across devices', async () => {
+  const {createDemoDriver} = await import('../src/routerDrivers.ts');
+  const driver = createDemoDriver('tplink');
+  const mac = (await driver.getStatus()).devices[0].macaddr;
+  await driver.setDeviceBlock(mac,true);
+  for (const limit of [1, 2, 30, 1000]) {
+    await driver.setGlobalSpeed(limit);
+    for(let i=0; i<30; i++){
+      const sample = await driver.getDevicesTraffic();
+      assert.equal(sample[mac].down,0);
+      const total = Object.values(sample).reduce((s,d)=>s+d.down,0);
+      assert.ok(total>0 && total<=limit*125000);
+    }
+  }
 });

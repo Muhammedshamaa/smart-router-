@@ -75,7 +75,10 @@ export const TRANSLATIONS = {
     save_apply: 'حفظ وتطبيق',
     cancel: 'إلغاء',
     confirm: 'تأكيد',
-    invalid_number: 'اكتب رقم من 1 إلى 1000',
+    invalid_number: 'اكتب عددًا صحيحًا من 1 إلى 1000',
+    vault_changed: 'الخزنة اتغيرت في نافذة تانية. افتحها من جديد.',
+    vault_dirty: 'تعديلات غير محفوظة. احفظ قبل التصدير أو تغيير كلمة المرور. الإخفاء أو الخمول ٥ دقائق يقفل الخزنة ويمسح التعديلات غير المحفوظة.',
+    discard_changes: 'تجاهل التعديلات غير المحفوظة؟',
     speed_applied: 'تم تطبيق السرعة العامة: {val} {unit}',
     live_stopped: 'توقفت القراءة المباشرة للسرعة بسبب ضعف الاتصال.',
     wifi_unsupported:
@@ -244,7 +247,10 @@ export const TRANSLATIONS = {
     save_apply: 'Save & apply',
     cancel: 'Cancel',
     confirm: 'Confirm',
-    invalid_number: 'Enter a number from 1 to 1000',
+    invalid_number: 'Enter a whole number from 1 to 1000',
+    vault_changed: 'Vault changed in another window. Reopen it to continue.',
+    vault_dirty: 'Unsaved changes. Save before exporting or changing the password. Hiding this page or five minutes of inactivity locks the vault and discards unsaved changes.',
+    discard_changes: 'Discard unsaved changes?',
     speed_applied: 'Global speed limit applied: {val} {unit}',
     live_stopped: 'Live speed updates stopped because of a weak connection.',
     wifi_unsupported:
