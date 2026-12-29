@@ -107,6 +107,7 @@ export function HomeTab({
                 {t('wifi_2g')}
               </span>
               <NeoSwitch
+                label={t('wifi_2g')}
                 checked={status.wifi_2g_enable}
                 disabled={busy}
                 onChange={(next) => onToggleWifi('2g', next)}
@@ -117,6 +118,7 @@ export function HomeTab({
                 {t('wifi_5g')}
               </span>
               <NeoSwitch
+                label={t('wifi_5g')}
                 checked={status.wifi_5g_enable}
                 disabled={busy}
                 onChange={(next) => onToggleWifi('5g', next)}

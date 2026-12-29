@@ -185,6 +185,7 @@ export function NeoField({
           </span>
         )}
         <input
+          aria-label={label}
           type={resolvedType}
           inputMode={inputMode}
           value={value}
@@ -219,6 +220,7 @@ export function NeoField({
 }
 
 interface SwitchProps {
+  label: string;
   checked: boolean;
   onChange: (next: boolean) => void;
   disabled?: boolean;
@@ -226,6 +228,7 @@ interface SwitchProps {
 }
 
 export function NeoSwitch({
+  label,
   checked,
   onChange,
   disabled = false,
@@ -235,6 +238,7 @@ export function NeoSwitch({
     <button
       type="button"
       role="switch"
+      aria-label={label}
       aria-checked={checked}
       disabled={disabled}
       onClick={() => onChange(!checked)}

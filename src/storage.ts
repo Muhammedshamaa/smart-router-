@@ -131,7 +131,7 @@ function normalizeDb(raw: unknown): RouterDb {
         b === 'tplink' || b === 'universal' || b === 'huawei' || b === 'zte'
           ? b
           : 'tplink',
-      url: String(last.url ?? ''),
+      url: '', // Never retain router URLs or embedded credentials.
     };
   }
   if (data.ssid && typeof data.ssid === 'object') {
@@ -164,7 +164,7 @@ export function saveDb(data: RouterDb): void {
   try {
     localStorage.setItem(DB_KEY, JSON.stringify(normalizeDb(data)));
   } catch {
-    // Ignore storage quota errors
+    window.dispatchEvent(new Event("settings-write-failed"));
   }
 }
 
@@ -295,6 +295,10 @@ export async function loadVault(password: string): Promise<VaultData> {
   } catch {
     throw new VaultError('unreadable');
   }
+  return decodeVault(raw, password);
+}
+
+async function decodeVault(raw: string | null, password: string): Promise<VaultData> {
   if (!raw || !isValidVaultPayload(raw)) {
     throw new VaultError('corrupt');
   }
@@ -324,12 +328,9 @@ export async function loadVault(password: string): Promise<VaultData> {
 
   try {
     const parsed = JSON.parse(new TextDecoder().decode(plainBuffer)) as Partial<VaultData>;
-    if (!parsed || typeof parsed !== 'object') throw new Error('invalid payload');
-    return {
-      isp_user: String(parsed.isp_user ?? ''),
-      isp_pass: String(parsed.isp_pass ?? ''),
-      notes: String(parsed.notes ?? ''),
-    };
+    if (typeof parsed?.isp_user !== 'string' || typeof parsed.isp_pass !== 'string'
+      || typeof parsed.notes !== 'string') throw new VaultError('corrupt');
+    return { isp_user: parsed.isp_user, isp_pass: parsed.isp_pass, notes: parsed.notes };
   } catch {
     throw new VaultError('corrupt');
   }
@@ -349,31 +350,29 @@ export function exportVaultBackup(): string | null {
   }
 }
 
-export function importVaultBackup(raw: string): boolean {
-  const trimmed = raw.trim();
-  if (!isValidVaultPayload(trimmed)) return false;
-  try {
-    const existing = localStorage.getItem(VAULT_KEY);
-    if (existing) {
-      localStorage.setItem(VAULT_BACKUP_KEY, existing);
-    }
-    localStorage.setItem(VAULT_KEY, trimmed);
-    return true;
-  } catch {
-    return false;
-  }
+// Validate in memory. Commit only after the user approves the verified file.
+export async function importVaultBackup(
+  raw: string, password: string, confirm: () => boolean,
+): Promise<boolean> {
+  const previous = localStorage.getItem(VAULT_KEY);
+  const candidate = raw.trim();
+  await decodeVault(candidate, password);
+  if (!confirm()) return false;
+  if (localStorage.getItem(VAULT_KEY) !== previous) throw new VaultError('unreadable');
+  localStorage.setItem(VAULT_KEY, candidate);
+  return true;
+}
+
+export function hasLegacyBackup(): boolean {
+  try { return localStorage.getItem(VAULT_BACKUP_KEY) !== null; }
+  catch { return false; }
 }
 
 export function resetVault(): void {
-  try {
-    const existing = localStorage.getItem(VAULT_KEY);
-    if (existing) {
-      // Keep only the single latest backup instead of accumulating unbounded keys
-      localStorage.setItem(VAULT_BACKUP_KEY, existing);
-    }
-    localStorage.removeItem(VAULT_KEY);
-  } catch {
-    // Ignore storage errors
+  localStorage.removeItem(VAULT_BACKUP_KEY);
+  localStorage.removeItem(VAULT_KEY);
+  if (localStorage.getItem(VAULT_KEY) !== null || localStorage.getItem(VAULT_BACKUP_KEY) !== null) {
+    throw new VaultError('unreadable');
   }
 }
 

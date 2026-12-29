@@ -23,6 +23,7 @@ import {
   emptyVault,
   exportVaultBackup,
   importVaultBackup,
+  hasLegacyBackup,
   loadVault,
   resetVault,
   saveVault,
@@ -60,6 +61,9 @@ export function VaultTab({
   const [newPw2, setNewPw2] = useState('');
   const [changeErr, setChangeErr] = useState('');
 
+  const epoch = useRef(0);
+  const [pending, setPending] = useState<File | null>(null);
+  const [legacy, setLegacy] = useState(hasLegacyBackup);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -82,11 +86,14 @@ export function VaultTab({
       setErr(t('vault_pass_mismatch'));
       return;
     }
+    if (working) return;
     setWorking(true);
     setErr('');
     try {
       const initial = emptyVault();
+      const token = epoch.current;
       await saveVault(pw1, initial);
+      if (epoch.current !== token) return;
       setMasterPass(pw1);
       setFormData(initial);
       setFmt('v2');
@@ -101,10 +108,13 @@ export function VaultTab({
   };
 
   const handleUnlock = async () => {
+    if (working) return;
     setWorking(true);
     setErr('');
     try {
+      const token = epoch.current;
       const data = await loadVault(pw1);
+      if (epoch.current !== token) return;
       setMasterPass(pw1);
       setFormData(data);
       setPw1('');
@@ -117,6 +127,7 @@ export function VaultTab({
 
   const handleSave = async () => {
     if (!masterPass) return;
+    if (working) return;
     setWorking(true);
     try {
       await saveVault(masterPass, formData);
@@ -138,10 +149,13 @@ export function VaultTab({
       setChangeErr(t('vault_pass_mismatch'));
       return;
     }
+    if (working) return;
     setWorking(true);
     setChangeErr('');
     try {
+      const token = epoch.current;
       await changeVaultPassword(oldPw, newPw1);
+      if (epoch.current !== token) return;
       setMasterPass(newPw1);
       setOldPw('');
       setNewPw1('');
@@ -173,37 +187,73 @@ export function VaultTab({
     onToast(t('vault_exported'), 'ok');
   };
 
-  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+  const restore = async () => {
+    if (!pending) return;
+    const token = epoch.current;
+    if (working) return;
+    setWorking(true);
+    setErr('');
     try {
-      const text = await file.text();
-      if (!importVaultBackup(text)) {
-        onToast(t('vault_import_invalid'), 'err');
-        return;
-      }
-      setMasterPass(null);
-      setFormData(emptyVault());
-      setPw1('');
-      setErr('');
+      const text = await pending.text();
+      const accepted = await importVaultBackup(text, pw1, () =>
+        token === epoch.current && window.confirm(t('restore_confirm')));
+      if (!accepted || token !== epoch.current) return;
+      handleLock();
       setFmt('v2');
       onToast(t('vault_imported'), 'info');
-    } catch {
-      onToast(t('vault_import_invalid'), 'err');
+    } catch (ex) {
+      if (token === epoch.current) setErr(ex instanceof VaultError && ex.code !== 'unreadable'
+        ? vaultErrMessage(ex) : t('storage_failed'));
+    } finally {
+      setWorking(false);
     }
   };
 
   const handleLock = () => {
+    epoch.current++;
+    setPending(null);
+    setChangeOpen(false);
+    setOldPw('');
+    setNewPw1('');
+    setNewPw2('');
+    setChangeErr('');
+    setPw2('');
+    setFmt(vaultFormat());
     setMasterPass(null);
     setFormData(emptyVault());
     setPw1('');
     setErr('');
   };
 
+  useEffect(() => {
+    let timer: number;
+    const restart = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(handleLock, 5 * 60_000);
+    };
+    const hide = () => { if (document.hidden) handleLock(); };
+    restart();
+    document.addEventListener('visibilitychange', hide);
+    window.addEventListener('pagehide', handleLock);
+    window.addEventListener('pointerdown', restart);
+    window.addEventListener('keydown', restart);
+    window.addEventListener('input', restart);
+    return () => {
+      epoch.current++;
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', hide);
+      window.removeEventListener('pagehide', handleLock);
+      window.removeEventListener('pointerdown', restart);
+      window.removeEventListener('keydown', restart);
+      window.removeEventListener('input', restart);
+    };
+  }, []);
+
   const askReset = () => {
     onRequestResetConfirm(() => {
-      resetVault();
+      try { resetVault(); }
+      catch { onToast(t('storage_failed'), 'err'); return; }
+      setLegacy(false);
       setMasterPass(null);
       setFormData(emptyVault());
       setPw1('');
@@ -220,9 +270,30 @@ export function VaultTab({
       type="file"
       accept=".enc,.txt"
       className="hidden"
-      onChange={(e) => void handleImportFile(e)}
+      onChange={(e) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file) return;
+        handleLock();
+        if (file.size > 8 * 1024 * 1024) setErr(t('vault_import_invalid'));
+        else setPending(file);
+      }}
     />
   );
+
+  if (pending) {
+    return <NeoCard bg={COLORS.WHITE}>
+      <form className="flex flex-col gap-3" onSubmit={e => { e.preventDefault(); void restore(); }}>
+        <h2 className="font-bold">{t('vault_import')}</h2>
+        <p className="break-all">{pending.name}</p>
+        <NeoField type="password" label={t('backup_password')} value={pw1} onChange={setPw1}
+          showLabel={t('show_password')} hideLabel={t('hide_password')} />
+        {err && <p role="alert">{err}</p>}
+        <NeoButton bg={COLORS.MINT} type="submit" disabled={working || !pw1}>{t('vault_import')}</NeoButton>
+        <NeoButton bg={COLORS.WHITE} onClick={handleLock}>{t('cancel')}</NeoButton>
+      </form>
+    </NeoCard>;
+  }
 
   if (fmt === 'none') {
     return (
@@ -274,6 +345,7 @@ export function VaultTab({
             <NeoButton
               bg={COLORS.WHITE}
               icon={<Upload size={18} />}
+              disabled={working}
               onClick={() => fileInputRef.current?.click()}
               fullWidth
             >
@@ -281,6 +353,7 @@ export function VaultTab({
             </NeoButton>
             <p className="text-[12px] text-[#5A5A5A]">{t('vault_warn_forget')}</p>
           </form>
+          {legacy && <button disabled={working} onClick={askReset}>{t('erase_legacy')}</button>}
         </NeoCard>
       </div>
     );
@@ -325,6 +398,7 @@ export function VaultTab({
             <NeoButton
               bg={COLORS.WHITE}
               icon={<Upload size={18} />}
+              disabled={working}
               onClick={() => fileInputRef.current?.click()}
               fullWidth
             >
@@ -334,6 +408,7 @@ export function VaultTab({
         </NeoCard>
         <button
           type="button"
+          disabled={working}
           onClick={askReset}
           className="text-[14px] font-bold text-[#EF476F] py-2 cursor-pointer hover:underline"
         >

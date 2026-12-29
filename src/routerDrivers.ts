@@ -137,10 +137,6 @@ export function safeHttpUrl(url: string): string | null {
   }
 }
 
-export function guessGateway(): string {
-  return '192.168.1.1';
-}
-
 export function getLocalIp(): string {
   return '192.168.1.10';
 }
@@ -183,8 +179,8 @@ export class TpLinkDriver implements RouterDriver {
   private priorities = new Map<string, PriorityLevel>();
   private startedAt = Date.now();
 
-  constructor(url: string, _password: string, _username = 'admin', initialDb?: RouterDb) {
-    this.url = normalizeUrl(url);
+  constructor(initialDb?: RouterDb) {
+    this.url = '';
     if (initialDb) {
       this.globalSpeed = initialDb.global_speed;
       for (const [mac, dev] of Object.entries(initialDb.devices)) {
@@ -301,8 +297,8 @@ export class UniversalRouterDriver implements RouterDriver {
   readonly simulated = true;
   readonly capabilities: ReadonlySet<Capability> = new Set<Capability>();
 
-  constructor(url: string, _password = '', _username = 'admin') {
-    this.url = normalizeUrl(url);
+  constructor() {
+    this.url = '';
   }
 
   supports(cap: Capability): boolean {
@@ -360,17 +356,8 @@ export class UniversalRouterDriver implements RouterDriver {
   }
 }
 
-export function createRouterDriver(
-  brand: RouterBrand,
-  url: string,
-  password: string,
-  username = 'admin',
-  initialDb?: RouterDb,
-): RouterDriver {
-  if (brand === 'tplink') {
-    return new TpLinkDriver(url, password, username, initialDb);
-  }
-  return new UniversalRouterDriver(url, password, username);
+export function createDemoDriver(brand: RouterBrand, initialDb?: RouterDb): RouterDriver {
+  return brand === 'tplink' ? new TpLinkDriver(initialDb) : new UniversalRouterDriver();
 }
 
 export function fmtRate(value: number): string {

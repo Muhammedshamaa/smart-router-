@@ -44,7 +44,7 @@ import {
   CAP_TRAFFIC,
   CAP_WIFI,
   RouterError,
-  createRouterDriver,
+  createDemoDriver,
   getLocalIp,
   type RouterDriver,
   type TrafficSample,
@@ -132,6 +132,12 @@ export function App() {
     },
     [],
   );
+
+  useEffect(() => {
+    const notify = () => showToast(t("storage_failed"), "err");
+    window.addEventListener("settings-write-failed", notify);
+    return () => window.removeEventListener("settings-write-failed", notify);
+  }, [showToast, t]);
 
   const errText = useCallback(
     (ex: unknown): string => {
@@ -226,7 +232,9 @@ export function App() {
     async (drv: RouterDriver, force = false): Promise<UnifiedStatus> => {
       const stale = !status || Date.now() - statusTsRef.current >= STATUS_STALE_MS;
       if (!force && !stale && status) return status;
+      const token = navTokenRef.current;
       const st = await drv.getStatus();
+      if (token !== navTokenRef.current) return st;
       const updated = syncDevices(st.devices);
       setDb(updated);
       setStatus(st);
@@ -322,8 +330,10 @@ export function App() {
     let cancelled = false;
     let fails = 0;
 
+    let inFlight = false;
     const timer = window.setInterval(async () => {
-      if (cancelled) return;
+      if (cancelled || inFlight) return;
+      inFlight = true;
       try {
         const next = await router.getDevicesTraffic();
         if (cancelled) return;
@@ -337,6 +347,8 @@ export function App() {
           showToast(t('live_stopped'), 'warn');
           window.clearInterval(timer);
         }
+      } finally {
+        inFlight = false;
       }
     }, LIVE_INTERVAL_MS);
 
@@ -356,11 +368,11 @@ export function App() {
     );
   };
 
-  const handleLogin = async (brand: RouterBrand, url: string, password: string) => {
+  const handleLogin = async (brand: RouterBrand) => {
     let drv: RouterDriver;
     try {
       const currentDb = loadDb();
-      drv = createRouterDriver(brand, url, password, 'admin', currentDb);
+      drv = createDemoDriver(brand, currentDb);
       await withBusy(() => drv.authorize());
     } catch (ex) {
       throw new Error(errText(ex));
@@ -430,10 +442,8 @@ export function App() {
         try {
           await withBusy(() => router.reboot());
         } catch (ex) {
-          if (!(ex instanceof RouterError && ex.kind === 'network')) {
-            reportError(ex);
-            return;
-          }
+          reportError(ex);
+          return;
         }
         showToast(t('reboot_msg'), 'warn');
         toLogin(null);
@@ -524,7 +534,7 @@ export function App() {
               <Router size={20} strokeWidth={2.2} />
             </IconBadge>
             <span className="text-[17px] font-bold text-[#232323] truncate">
-              {t('app_title')}
+              {router?.simulated ? t('sim_badge') : t('app_title')}
             </span>
           </div>
           <button
@@ -549,7 +559,6 @@ export function App() {
           {!router ? (
             <LoginView
               initialBrand={db.last.brand}
-              initialUrl={db.last.url}
               message={loginMessage}
               t={t}
               onLogin={handleLogin}

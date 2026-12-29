@@ -335,9 +335,12 @@ export function DevicesTab({
             maxLength={4}
             value={draftSpeed}
             onChange={(e) => {
-              const cleaned = e.target.value
-                .replace(/[^\d]/g, '')
-                .replace(/^0+(?=\d)/, '');
+              const cleaned = e.target.value.replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 1632));
+              if (!/^[0-9]*$/.test(cleaned)) {
+                setDraftSpeed('');
+                setSpeedError(t('invalid_number'));
+                return;
+              }
               setDraftSpeed(cleaned);
               setSpeedError('');
             }}

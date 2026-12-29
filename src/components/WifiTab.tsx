@@ -55,16 +55,15 @@ export function WifiTab({
   };
 
   const handleGenerate = async () => {
-    const trimmed = ssid.trim();
-    if (!trimmed) {
+    if (!ssid.trim()) {
       setSsidError(t('ssid_required'));
       return;
     }
     setSsidError('');
     try {
-      const dataUrl = await generateWifiQrDataUrl(trimmed, password, hidden);
-      onSaveSsid(band, trimmed);
-      setQrResult({ dataUrl, ssid: trimmed, password });
+      const dataUrl = await generateWifiQrDataUrl(ssid, password, hidden);
+      onSaveSsid(band, ssid);
+      setQrResult({ dataUrl, ssid: ssid, password });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       onError(`${t('err_other')}\n${msg}`);
@@ -82,6 +81,7 @@ export function WifiTab({
                 {t('wifi_2g')}
               </span>
               <NeoSwitch
+                label={t('wifi_2g')}
                 checked={status.wifi_2g_enable}
                 disabled={busy}
                 onChange={(next) => onToggleWifi('2g', next)}
@@ -92,6 +92,7 @@ export function WifiTab({
                 {t('wifi_5g')}
               </span>
               <NeoSwitch
+                label={t('wifi_5g')}
                 checked={status.wifi_5g_enable}
                 disabled={busy}
                 onChange={(next) => onToggleWifi('5g', next)}
@@ -157,6 +158,7 @@ export function WifiTab({
               {t('hidden_network')}
             </span>
             <NeoSwitch
+              label={t('hidden_network')}
               checked={hidden}
               activeColor={COLORS.CORAL}
               onChange={(next) => {
