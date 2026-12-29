@@ -1,0 +1,40 @@
+name: Smart Router Android demo
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, development/vault-and-demo-v2]
+permissions:
+  contents: read
+jobs:
+  test-and-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm test
+      - run: npm run lint
+      - run: npm run build
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Generate Android demo
+        working-directory: android-demo
+        run: |
+          npm ci
+          npx --no-install cap add android
+      - name: Build debug APK
+        working-directory: android-demo/android
+        run: bash gradlew --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Smart-Router-Demo
+          path: android-demo/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
