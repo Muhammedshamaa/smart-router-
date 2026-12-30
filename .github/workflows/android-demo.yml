@@ -29,6 +29,10 @@ jobs:
         run: |
           javac -d "$RUNNER_TEMP" android-demo/network/GatewayPolicy.java tests/GatewayPolicyTest.java
           java -ea -cp "$RUNNER_TEMP" com.muhammedshamaa.smartrouter.demo.GatewayPolicyTest
+      - name: Verify manual default and supported refresh intervals
+        run: |
+          javac -d "$RUNNER_TEMP" android-demo/network/RefreshPolicy.java tests/RefreshPolicyTest.java
+          java -ea -cp "$RUNNER_TEMP" com.muhammedshamaa.smartrouter.demo.RefreshPolicyTest
       - name: Generate Android demo
         working-directory: android-demo
         run: |
@@ -40,7 +44,7 @@ jobs:
         run: bash gradlew --no-daemon assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: Smart-Router-Dashboard-5-5-1
+          name: Smart-Router-Dashboard-5-5-2
           path: android-demo/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7

@@ -130,7 +130,7 @@ function display(){
   el('dsl').textContent=t('الخط DSL','DSL line');
   sections.forEach((k,i)=>el(k).setAttribute('aria-pressed',String(selected===i)));
   const stamp=el('stamp'),cards=el('cards');stamp.textContent='';cards.textContent='';
-  el('hint').textContent=t('القراءة من الجدول المفتوح كل ٥ ثوانٍ. استخدم «صفحة الراوتر» لتغيير الجدول أو تحديثه.','Reads the open table every 5 seconds. Use Router page to change or refresh it.');
+  el('hint').textContent=t('«تحديث الآن» يعيد قراءة الجدول المفتوح. لو الأرقام ثابتة، استخدم Refresh في صفحة الراوتر.','Refresh now reads the open table. If values stay unchanged, use Refresh on the router page.');
   const jump=el('jump');
   jump.hidden=!!live;
   jump.href='router55://'+sections[selected];

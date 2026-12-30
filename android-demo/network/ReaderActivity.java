@@ -36,6 +36,49 @@ public final class ReaderActivity extends Activity {
     private int navigation;
     private int activeTable;
     private boolean disconnected;
+    private int refreshSeconds;
+    private Button interval;
+    private Button refresh;
+    private LinearLayout refreshBar;
+    private String loginProbe;
+    private boolean openingFromSample;
+
+    private String[] intervals() {
+        return ar ? new String[]{"يدوي فقط","كل ١٥ ثانية","كل ٣٠ ثانية","كل دقيقة","كل ٥ دقائق","كل ١٥ دقيقة"}
+                  : new String[]{"Manual only","Every 15 seconds","Every 30 seconds","Every minute","Every 5 minutes","Every 15 minutes"};
+    }
+
+    private void updateInterval() {
+        interval.setText((ar ? "التحديث · " : "Refresh · ") + intervals()[RefreshPolicy.index(refreshSeconds)] + " ▾");
+    }
+
+    private void chooseInterval() {
+        AlertDialog dialog = new AlertDialog.Builder(this)
+            .setTitle(ar ? "فترة تحديث لوحة المتابعة" : "Dashboard refresh interval")
+            .setSingleChoiceItems(intervals(), RefreshPolicy.index(refreshSeconds), (d, index) -> {
+                refreshSeconds = RefreshPolicy.seconds(index);
+                getSharedPreferences("dashboard", MODE_PRIVATE).edit().putInt("seconds", refreshSeconds).apply();
+                updateInterval();
+                scheduleNext();
+                d.dismiss();
+            }).setNegativeButton(android.R.string.cancel,null).create();
+        dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.show();
+    }
+
+    private void scheduleNext() {
+        page.removeCallbacks(sample);
+        if (closing || isFinishing()) return;
+        long delay = RefreshPolicy.delay(refreshSeconds, dashboard.getVisibility() == View.VISIBLE);
+        if (delay > 0) page.postDelayed(sample, delay);
+        else if (!entered && dashboard.getVisibility() != View.VISIBLE) page.postDelayed(sample, 1700);
+    }
+
+    private void requestSample() {
+        page.removeCallbacks(sample);
+        page.post(sample);
+    }
+
 
     private void disconnect() {
         if (closing || disconnected) return;
@@ -60,7 +103,11 @@ public final class ReaderActivity extends Activity {
             if (data.optJSONArray("line") != null && data.getJSONArray("line").length() > 0) activeTable |= 2;
             if (!entered && (activeTable != 0 || data.optBoolean("signedIn"))) {
                 entered = true;
-                if (dashboard.getVisibility() != View.VISIBLE) toggle.performClick();
+                if (dashboard.getVisibility() != View.VISIBLE) {
+                    openingFromSample = true;
+                    toggle.performClick();
+                    openingFromSample = false;
+                }
             }
         } catch (org.json.JSONException ignored) { /* Not a recognized table. */ }
     }
@@ -86,8 +133,7 @@ public final class ReaderActivity extends Activity {
             boolean ok = "Advanced".equals(step) || "System Tools".equals(step) || "done".equals(step);
             String next = ok ? visited + "|" + step : visited;
             int left = ok || "wait".equals(step) ? tries - 1 : 0;
-            page.removeCallbacks(sample);
-            page.post(sample);
+            requestSample();
             page.postDelayed(() -> shortcut(target, token, left, next), 1100);
         });
     }
@@ -107,9 +153,10 @@ public final class ReaderActivity extends Activity {
             if (closing || isFinishing()) return;
             if (route() == null) { disconnect(); return; }
             page.removeCallbacks(this);
-            page.postDelayed(this, entered ? 5000 : 1700);
+            boolean probeOnly = dashboard.getVisibility() != View.VISIBLE;
             if (!ready || busy || page.getUrl() == null || !allowed(Uri.parse(page.getUrl()))) return;
             busy = true;
+            refresh.setEnabled(false);
             int doc = generation;
             int ticket = ++sequence;
             page.postDelayed(() -> {
@@ -117,15 +164,22 @@ public final class ReaderActivity extends Activity {
                     activeTable = 0;
                     sequence++;
                     busy = false;
+                    refresh.setEnabled(true);
                     showSnapshot(null);
+                    scheduleNext();
                     report("TIMEOUT");
                 }
             }, 4500);
-            page.evaluateJavascript(reader, raw -> {
+            page.evaluateJavascript(probeOnly ? loginProbe : reader, raw -> {
                 if (ticket != sequence || closing || isFinishing()) return;
                 busy = false;
+                refresh.setEnabled(true);
                 if (route() == null) { disconnect(); return; }
-                if (doc == generation) { session(raw); showSnapshot(raw); }
+                if (doc != generation) return;
+                session(raw);
+                if (!probeOnly || !entered) showSnapshot(raw);
+                if (probeOnly && dashboard.getVisibility() == View.VISIBLE) requestSample();
+                else scheduleNext();
             });
         }
     };
@@ -157,7 +211,7 @@ public final class ReaderActivity extends Activity {
 
             if (diagnostic.contains(" · " + code) || diagnostic.length() > 32) return;
             diagnostic += " · " + code;
-            status.setText(ar ? "V5.5.1 · اضغط لتفاصيل تحميل الصفحة" : "V5.5.1 · Tap for page diagnostics");
+            status.setText(ar ? "V5.5.2 · اضغط لتفاصيل تحميل الصفحة" : "V5.5.2 · Tap for page diagnostics");
         });
     }
 
@@ -221,6 +275,7 @@ public final class ReaderActivity extends Activity {
             generation++;
             sequence++;
             busy = false;
+            refresh.setEnabled(true);
             activeTable = 0;
             showSnapshot(null);
             view.removeCallbacks(sample);
@@ -261,7 +316,9 @@ public final class ReaderActivity extends Activity {
                 configured = true;
             }
             WebView.setWebContentsDebuggingEnabled(false);
-            reader = asset("reader.js");
+            String parser = asset("reader.js");
+            reader = "((sessionOnly) => (" + parser + "))(false)";
+            loginProbe = "((sessionOnly) => (" + parser + "))(true)";
             navigate = asset("navigate.js").trim();
             String html = asset("dashboard.html").replace("<html>", ar ? "<html lang='ar'>" : "<html lang='en'>");
             page = new WebView(this);
@@ -297,6 +354,8 @@ public final class ReaderActivity extends Activity {
                 navigation++;
                 boolean open = dashboard.getVisibility() != View.VISIBLE;
                 dashboard.setVisibility(open ? View.VISIBLE : View.GONE);
+                refreshBar.setVisibility(open ? View.VISIBLE : View.GONE);
+                page.removeCallbacks(sample);
                 read.setText(open ? (ar ? "صفحة الراوتر" : "Router page") : (ar ? "لوحة المتابعة" : "Dashboard"));
                 actions.getChildAt(1).setVisibility(open ? View.GONE : View.VISIBLE);
                 note.setVisibility(open ? View.GONE : View.VISIBLE);
@@ -306,8 +365,7 @@ public final class ReaderActivity extends Activity {
                     getSystemService(android.view.inputmethod.InputMethodManager.class)
                         .hideSoftInputFromWindow(page.getWindowToken(), 0);
                     dashboard.requestFocus();
-                    page.removeCallbacks(sample);
-                    page.post(sample);
+                    if (!openingFromSample) requestSample();
                 }
             });
             actions.addView(read,new LinearLayout.LayoutParams(0,-2,1));
@@ -320,9 +378,26 @@ public final class ReaderActivity extends Activity {
             close.setOnClickListener(v -> finish());
             actions.addView(close);
             root.addView(actions);
+            refreshBar = new LinearLayout(this);
+            refreshBar.setVisibility(View.GONE);
+            interval = new Button(this);
+            interval.setAllCaps(false);
+            interval.setTextSize(13);
+            refreshSeconds = RefreshPolicy.seconds(RefreshPolicy.index(
+                getSharedPreferences("dashboard", MODE_PRIVATE).getInt("seconds", 0)));
+            updateInterval();
+            interval.setOnClickListener(v -> chooseInterval());
+            refreshBar.addView(interval, new LinearLayout.LayoutParams(0,-2,3));
+            refresh = new Button(this);
+            refresh.setAllCaps(false);
+            refresh.setTextSize(14);
+            refresh.setText(ar ? "تحديث الآن" : "Refresh now");
+            refresh.setOnClickListener(v -> requestSample());
+            refreshBar.addView(refresh, new LinearLayout.LayoutParams(0,-2,2));
+            root.addView(refreshBar);
             status = new TextView(this);
             status.setPadding(24, 0, 24, 0);
-            status.setText(ar ? "V5.5.1 · قراءة تلقائية للجدول المفتوح" : "V5.5.1 · Automatic table reading");
+            status.setText(ar ? "V5.5.2 · اختر فترة التحديث من لوحة المتابعة" : "V5.5.2 · Choose refresh interval in Dashboard");
             status.setOnClickListener(v -> {
                 if (!diagnostic.isEmpty()) Toast.makeText(this, diagnostic, Toast.LENGTH_LONG).show();
             });

@@ -45,3 +45,18 @@ test('recognizes admin tabs with no logout text and logout icons',()=>{
     assert.equal(vm.runInNewContext(script,{document}).signedIn,true);
   }
 });
+test('native login probe never requests table rows, full read is explicit',()=>{
+  const selectors=[];
+  const document={querySelectorAll:q=>{selectors.push(q);return []}};
+  const run=mode=>vm.runInNewContext('((sessionOnly) => ('+script+'))('+mode+')',{document});
+  run(true);
+  assert.ok(!selectors.includes('tr'));
+  run(false);
+  assert.ok(selectors.includes('tr'));
+});
+test('login probe still recognizes an admin menu without reading traffic',()=>{
+  const document={querySelectorAll:q=>q.startsWith('a,')?['Advanced','Basic'].map(innerText=>({innerText,getClientRects:()=>[1]})):[]};
+  const result=vm.runInNewContext('((sessionOnly) => ('+script+'))(true)',{document});
+  assert.ok(result.signedIn);
+  assert.equal(result.devices.length,0);
+});
