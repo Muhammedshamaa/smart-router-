@@ -14,7 +14,7 @@ for(const lang of ['ar','en']){
     const fits=()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth;
     const narrow=fits();
     update({line:[[0,'10239','40959'],[1,'17687','87249'],[2,'8','11.7'],[4,'0','0']]});
-    const lineOK=el('cards').textContent.includes('40959') && fits();
+    const lineOK=el('cards').textContent.includes('40.959') && fits();
     el('traffic').click();
     if(narrow && chartOK && lineOK && document.querySelector('.saved') && fits()) document.title='dashboard-pass';
   </script>`;

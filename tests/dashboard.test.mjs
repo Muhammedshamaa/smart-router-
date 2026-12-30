@@ -27,7 +27,7 @@ test('shows previous reading explicitly on table switch, clears on login',()=>{
   const {run,nodes,send}=setup();
   send(traffic);
   send({line:[[0,'10239','40959'],[1,'17687','87249'],[2,'8','11.7'],[4,'0','0']]});
-  assert.match(nodes.cards.textContent,/40959/);
+  assert.match(nodes.cards.textContent,/40\.959/);
   nodes.traffic.onclick();
   assert.match(nodes.stamp.textContent,/سابقة/);
   send({login:true});
@@ -42,4 +42,26 @@ test('missing or malformed data stays empty and untrusted labels remain text',()
   assert.match(nodes.cards.textContent,/<img src=x>/);
   send(null);
   assert.match(nodes.stamp.textContent,/سابقة/);
+});
+test('sorts by total, converts bytes per second to Mbps and does not compound samples',()=>{
+  const {run,send,nodes}=setup();
+  send(traffic);send(traffic);
+  const out=nodes.cards.textContent;
+  assert.ok(out.indexOf('Sample')<out.indexOf('هاتف'));
+  assert.match(out,/1\.012 MB/);
+  assert.equal(run('speed(125000)'),'1 Mbps');
+  assert.equal(run('speed(1)'),'0.000008 Mbps');
+  assert.equal(run('times.length'),2);
+  send({login:true});
+  assert.equal(run('times.length'),0);
+});
+test('DSL units, SNR meter and shortcut availability follow table state',()=>{
+  const {send,nodes}=setup();
+  send({line:[[0,'10239','40959'],[2,'8.3','11.6']]});
+  assert.match(nodes.cards.textContent,/11\.6 dB/);
+  assert.match(nodes.cards.textContent,/10\.239/);
+  assert.equal(nodes.jump.hidden,true);
+  nodes.traffic.onclick();
+  assert.equal(nodes.jump.href,'router55://traffic');
+  assert.equal(nodes.jump.hidden,false);
 });

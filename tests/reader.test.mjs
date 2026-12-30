@@ -33,3 +33,9 @@ test('keeps separate duplicate devices and drops direction overrides',()=>{
   assert.equal(r.devices.length,2);
   assert.deepEqual(r.devices[0],r.devices[1]);
 });
+test('requires both logout and advanced controls to detect an admin landing page',()=>{
+  for(const names of [['Advanced'],['Log Out','Advanced']]){
+    const document={querySelectorAll:q=>q.startsWith('a,')?names.map(innerText=>({innerText,getClientRects:()=>[1]})):[]};
+    assert.equal(vm.runInNewContext(script,{document}).signedIn,names.length===2);
+  }
+});

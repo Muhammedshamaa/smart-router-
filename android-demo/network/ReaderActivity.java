@@ -30,6 +30,64 @@ public final class ReaderActivity extends Activity {
     private boolean ready;
     private boolean busy;
     private String reader;
+    private String navigate;
+    private Button toggle;
+    private boolean entered;
+    private int navigation;
+    private int activeTable;
+    private boolean disconnected;
+
+    private void disconnect() {
+        if (closing || disconnected) return;
+        disconnected = true;
+        Toast.makeText(this, ar ? "تغيرت الشبكة. أعد اختبار الاتصال." : "Network changed. Check your connection again.", Toast.LENGTH_LONG).show();
+        finish();
+    }
+
+    private void session(String raw) {
+        activeTable = 0;
+        if (raw == null || raw.length() > 64000) return;
+        try {
+            org.json.JSONObject data = new org.json.JSONObject(raw);
+            if (data.optBoolean("login")) {
+                navigation++;
+                if (entered) Toast.makeText(this, ar ? "سجّل الدخول مجدداً" : "Sign in again", Toast.LENGTH_SHORT).show();
+                entered = false;
+                if (dashboard.getVisibility() == View.VISIBLE) toggle.performClick();
+                return;
+            }
+            if (data.optJSONArray("devices") != null && data.getJSONArray("devices").length() > 0) activeTable |= 1;
+            if (data.optJSONArray("line") != null && data.getJSONArray("line").length() > 0) activeTable |= 2;
+            if (!entered && (activeTable != 0 || data.optBoolean("signedIn"))) {
+                entered = true;
+                if (dashboard.getVisibility() != View.VISIBLE) toggle.performClick();
+            }
+        } catch (org.json.JSONException ignored) { /* Not a recognized table. */ }
+    }
+
+    private void shortcut(String target, int token, int tries, String visited) {
+        if (closing || isFinishing() || navigation != token || !entered) return;
+        if (route() == null) { disconnect(); return; }
+        if ((activeTable & ("traffic".equals(target) ? 1 : 2)) != 0) return;
+        if (tries == 0) {
+            if (dashboard.getVisibility() == View.VISIBLE) toggle.performClick();
+            Toast.makeText(this, ar ? "افتح الجدول يدويًا من قائمة Advanced" : "Open the table manually from Advanced", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (page.getUrl() == null || !allowed(Uri.parse(page.getUrl()))) return;
+        String script = visited.contains("done") ? "'wait'" :
+            navigate + "('" + target + "'," + org.json.JSONObject.quote(visited) + ")";
+        page.evaluateJavascript(script, value -> {
+            if (closing || navigation != token) return;
+            String step = value == null ? "" : value.replace("\"", "");
+            boolean ok = "Advanced".equals(step) || "System Tools".equals(step) || "done".equals(step);
+            String next = ok ? visited + "|" + step : visited;
+            int left = ok || "wait".equals(step) ? tries - 1 : 0;
+            page.removeCallbacks(sample);
+            page.post(sample);
+            page.postDelayed(() -> shortcut(target, token, left, next), 1100);
+        });
+    }
     private int generation;
     private int sequence;
 
@@ -44,7 +102,7 @@ public final class ReaderActivity extends Activity {
     private final Runnable sample = new Runnable() {
         @Override public void run() {
             if (closing || isFinishing()) return;
-            if (route() == null) { finish(); return; }
+            if (route() == null) { disconnect(); return; }
             page.removeCallbacks(this);
             page.postDelayed(this, 5000);
             if (!ready || busy || page.getUrl() == null || !allowed(Uri.parse(page.getUrl()))) return;
@@ -53,6 +111,7 @@ public final class ReaderActivity extends Activity {
             int ticket = ++sequence;
             page.postDelayed(() -> {
                 if (ticket == sequence && !closing && busy) {
+                    activeTable = 0;
                     sequence++;
                     busy = false;
                     showSnapshot(null);
@@ -62,8 +121,8 @@ public final class ReaderActivity extends Activity {
             page.evaluateJavascript(reader, raw -> {
                 if (ticket != sequence || closing || isFinishing()) return;
                 busy = false;
-                if (route() == null) { finish(); return; }
-                if (doc == generation) showSnapshot(raw);
+                if (route() == null) { disconnect(); return; }
+                if (doc == generation) { session(raw); showSnapshot(raw); }
             });
         }
     };
@@ -77,7 +136,7 @@ public final class ReaderActivity extends Activity {
     }
 
     private final ConnectivityManager.NetworkCallback observer = new ConnectivityManager.NetworkCallback() {
-        private void verify() { runOnUiThread(() -> { if (!closing && route() == null) finish(); }); }
+        private void verify() { runOnUiThread(() -> { if (!closing && route() == null) disconnect(); }); }
         @Override public void onAvailable(Network n) { verify(); }
         @Override public void onLost(Network n) { verify(); }
         @Override public void onLinkPropertiesChanged(Network n, android.net.LinkProperties p) { verify(); }
@@ -95,7 +154,7 @@ public final class ReaderActivity extends Activity {
 
             if (diagnostic.contains(" · " + code) || diagnostic.length() > 32) return;
             diagnostic += " · " + code;
-            status.setText(ar ? "V5 · اضغط لتفاصيل تحميل الصفحة" : "V5 · Tap for page diagnostics");
+            status.setText(ar ? "V5.5 · اضغط لتفاصيل تحميل الصفحة" : "V5.5 · Tap for page diagnostics");
         });
     }
 
@@ -159,6 +218,7 @@ public final class ReaderActivity extends Activity {
             generation++;
             sequence++;
             busy = false;
+            activeTable = 0;
             showSnapshot(null);
             view.removeCallbacks(sample);
             if (!allowed(Uri.parse(url)) || route() == null) finish();
@@ -168,6 +228,10 @@ public final class ReaderActivity extends Activity {
             if (!closing && allowed(Uri.parse(url))) view.post(sample);
         }
         @Override public void onReceivedHttpError(WebView view, WebResourceRequest req, WebResourceResponse response) {
+            if (req.isForMainFrame() && (response.getStatusCode() == 401 || response.getStatusCode() == 403)) {
+                showSnapshot("{\"login\":true}");
+                session("{\"login\":true}");
+            }
             if (!"/favicon.ico".equals(req.getUrl().getPath())) report("HTTP " + response.getStatusCode());
         }
         @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
@@ -195,6 +259,7 @@ public final class ReaderActivity extends Activity {
             }
             WebView.setWebContentsDebuggingEnabled(false);
             reader = asset("reader.js");
+            navigate = asset("navigate.js").trim();
             String html = asset("dashboard.html").replace("<html>", ar ? "<html lang='ar'>" : "<html lang='en'>");
             page = new WebView(this);
             page.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
@@ -222,10 +287,11 @@ public final class ReaderActivity extends Activity {
                             : "Unencrypted HTTP · 192.168.1.1\nSign in first, then open Traffic Monitor or Status.");
             root.addView(note);
             LinearLayout actions = new LinearLayout(this);
-            Button read = new Button(this);
+            Button read = toggle = new Button(this);
             read.setText(ar ? "لوحة المتابعة" : "Dashboard");
             read.setAllCaps(false);
             read.setOnClickListener(v -> {
+                navigation++;
                 boolean open = dashboard.getVisibility() != View.VISIBLE;
                 dashboard.setVisibility(open ? View.VISIBLE : View.GONE);
                 read.setText(open ? (ar ? "صفحة الراوتر" : "Router page") : (ar ? "لوحة المتابعة" : "Dashboard"));
@@ -253,7 +319,7 @@ public final class ReaderActivity extends Activity {
             root.addView(actions);
             status = new TextView(this);
             status.setPadding(24, 0, 24, 0);
-            status.setText(ar ? "V5 · قراءة تلقائية للجدول المفتوح" : "V5 · Automatic table reading");
+            status.setText(ar ? "V5.5 · قراءة تلقائية للجدول المفتوح" : "V5.5 · Automatic table reading");
             status.setOnClickListener(v -> {
                 if (!diagnostic.isEmpty()) Toast.makeText(this, diagnostic, Toast.LENGTH_LONG).show();
             });
@@ -269,6 +335,15 @@ public final class ReaderActivity extends Activity {
             local.setJavaScriptEnabled(true);
             dashboard.setWebViewClient(new WebViewClient() {
                 @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                    String url = request.getUrl().toString();
+                    if (request.isForMainFrame() && request.hasGesture() &&
+                            ("router55://traffic".equals(url) || "router55://dsl".equals(url))) {
+                        if (!entered) {
+                            if (dashboard.getVisibility() == View.VISIBLE) toggle.performClick();
+                            return true;
+                        }
+                        shortcut(url.endsWith("traffic") ? "traffic" : "dsl", ++navigation, 7, "");
+                    }
                     return true;
                 }
                 @Override public void onPageFinished(WebView view, String url) {

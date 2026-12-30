@@ -35,5 +35,8 @@
     if (dsl && id >= 0 && !line.some(r => r[0] === id)
         && [up,down].every(v => /^-?\d{1,12}(?:\.\d{1,8})?$/.test(v))) line.push([id,up,down]);
   }
-  return {devices,line};
+  const menu = Array.from(document.querySelectorAll('a,[role=tab],[role=menuitem],button'))
+    .filter(n=>n.getClientRects().length).map(n=>n.innerText.trim());
+  const signedIn = menu.includes('Advanced') && menu.some(name=>/^(log ?out|sign out)$/i.test(name));
+  return {devices,line,signedIn};
 })()

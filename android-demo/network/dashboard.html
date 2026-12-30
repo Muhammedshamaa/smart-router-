@@ -16,10 +16,20 @@ small,.muted{color:#50697a;font-size:13px}.badge{font-size:12px;white-space:nowr
 .track{background:#edf3f6;height:7px;margin-top:7px;border-radius:5px;overflow:hidden}.fill{background:#0e9183;height:100%;border-radius:5px}.up{background:#477bd5}
 svg{display:block;width:100%;height:82px;margin-top:10px;background:repeating-linear-gradient(0deg,#e5eff3 0 1px,transparent 1px 25%)}
 .empty{padding:25px 15px;line-height:1.9}time{direction:ltr;unicode-bidi:isolate}#stamp{margin:6px 2px}#hint{margin-top:15px}
+body{background:#f2f6fa;color:#122e44}header{background:linear-gradient(115deg,#102941,#075962);box-shadow:0 4px 12px #0d485423}
+header p{color:#dcf6f8}header svg,.row svg{width:23px;height:23px;background:none;margin:0;flex-shrink:0}
+article{box-shadow:0 3px 8px #193b4f08}small,.muted{color:#41596c}.badge{font-weight:650}
+#jump{display:block;text-align:center;font-weight:650;text-decoration:none;padding:12px;margin:12px 0;border:1px solid #91c8c3;background:#dff4ef;color:#04594e;border-radius:13px}
+#jump[hidden]{display:none}.hero{background:#fff;border-inline-start:4px solid #087e75}
+.big{font-size:25px;letter-spacing:-.5px;color:#086c64;font-weight:750;display:block;direction:ltr;text-align:start}
+[dir=rtl] .big{text-align:right}.stats b{text-align:center}.stats small{display:block;text-align:center}
+.device{display:flex;align-items:center;gap:8px;min-width:0}.device svg{color:#086d67}
+.dots{display:flex;gap:5px;margin:12px 0}.dots span{height:9px;flex:1;border-radius:4px;background:#dbe7ed}.dots .lit{background:#0c8777}
+.axis{direction:ltr;color:#4c6476;font-size:12px;margin:6px 0;font-variant-numeric:tabular-nums}
 </style></head><body><main>
-<header><h1 id="title"></h1><p id="notice"></p></header>
+<header><div class="row"><h1 id="title"></h1><svg viewBox="0 0 24 24" fill="none" stroke="#99f5d9" stroke-width="2"><path d="M2 7 Q12 -1 22 7 M5 11 Q12 5 19 11 M8 15 Q12 11 16 15"/><circle cx="12" cy="19" r="1"/></svg></div><p id="notice"></p></header>
 <nav><button id="traffic"></button><button id="dsl"></button></nav>
-<div class="row" id="stamp"></div><section id="cards"></section><p class="muted" id="hint"></p>
+<div class="row" id="stamp"></div><a id="jump" hidden></a><section id="cards"></section><p class="muted" id="hint"></p>
 </main><script>
 'use strict';
 const el=id=>document.getElementById(id);
@@ -28,6 +38,7 @@ document.documentElement.dir=ar?'rtl':'ltr';
 document.documentElement.lang=ar?'ar':'en';
 const t=(a,b)=>ar?a:b;
 const sections=['traffic','dsl'];
+let times=[];
 let selected=0, manual=false, snapshots=[null,null], active=[false,false], trend=[];
 function add(parent,tag,text,cls){
   const node=document.createElement(tag);
@@ -42,6 +53,34 @@ const units=['kbps','kbps','dB','dB','pkts'];
 function amount(raw){
   const m=/^(\d+(?:\.\d+)?)\s*([KMGT]?)B?(?:\/s)?$/i.exec(raw);
   return m ? Number(m[1])*1000**(' KMGT'.indexOf(m[2].toUpperCase())||0) : NaN;
+}
+function speed(bytes){
+  const mbps=bytes*8/1000000;
+  return (mbps>0 && mbps<.000001 ? '<0.000001' : String(+mbps.toFixed(6)))+' Mbps';
+}
+function usageTotal(rows){
+  const total=rows.reduce((sum,r)=>sum+amount(r[4]),0);
+  const unit=total>=1e9?3:total>=1e6?2:total>=1000?1:0;
+  return (total/1000**unit).toFixed(unit?3:0)+' '+['B','KB','MB','GB'][unit];
+}
+function quality(parent,rows){
+  const snr=rows.find(r=>r[0]===2),errors=rows.find(r=>r[0]===4);
+  if(!snr)return;
+  const panel=add(parent,'article',undefined,'hero');
+  add(panel,'h2',t('هامش الضوضاء عند التنزيل','Downstream SNR margin'));
+  add(panel,'b',snr[2]+' dB','big');
+  const dots=add(panel,'div',undefined,'dots');
+  for(let i=0;i<20;i++)add(dots,'span','',i<Math.round(+snr[2])?'lit':'');
+  add(panel,'small',t('مقياس من ٠ إلى ٢٠ ديسيبل · القيمة الأكبر تعني هامشًا أوسع','0–20 dB scale · Higher means more margin'));
+  if(errors)add(panel,'p',t('أخطاء الحزم · ','Packet errors · ')+errors[2]+' ↓ / '+errors[1]+' ↑','muted');
+}
+function deviceIcon(parent,wired){
+  const ns='http://www.w3.org/2000/svg';
+  const icon=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
+  icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('aria-hidden','true');
+  path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','2');
+  path.setAttribute('d',wired?'M3 4h18v12H3z M12 16v4 M7 20h10':'M2 7Q12 -1 22 7 M5 11Q12 5 19 11 M8 15Q12 11 16 15 M11 19h2');
+  icon.appendChild(path);parent.appendChild(icon);
 }
 function valid(row,i){
   if(!Array.isArray(row))return false;
@@ -60,11 +99,14 @@ function metric(box,label,value,ratio,up){
 }
 function chart(parent){
   const box=add(parent,'article');
-  add(box,'h2',t('مجموع سرعات الصفوف','Rates across visible rows'));
+  box.className='hero';
+  add(box,'h2',t('استهلاك الأجهزة المقروءة','Usage across listed devices'));
+  add(box,'b',usageTotal(snapshots[0].rows),'big');
+  add(box,'small',t('إجمالي تقديري للجدول فقط · 1 KB = 1000 B','Estimated table total only · 1 KB = 1000 B'));
   const stats=add(box,'div',undefined,'stats');
   const last=trend[trend.length-1];
-  metric(stats,t('التنزيل ↓','Download ↓'),(last[0]/1000).toFixed(3)+' KB/s');
-  metric(stats,t('الرفع ↑','Upload ↑'),(last[1]/1000).toFixed(3)+' KB/s');
+  metric(stats,t('التنزيل ↓','Download ↓'),speed(last[0]));
+  metric(stats,t('الرفع ↑','Upload ↑'),speed(last[1]));
   if(trend.length>1){
     const ns='http://www.w3.org/2000/svg';
     const svg=document.createElementNS(ns,'svg');
@@ -76,6 +118,8 @@ function chart(parent){
       line.setAttribute('stroke',color);line.setAttribute('fill','none');line.setAttribute('stroke-width','2.5');svg.appendChild(line);
     });
     box.appendChild(svg);
+    const axis=add(box,'div',undefined,'row axis');
+    add(axis,'time',times[0]);add(axis,'time',times[times.length-1]);
   }
   add(box,'small',t('آخر القراءات من اليسار لليمين · ','Recent readings, left to right · ')+trend.length);
 }
@@ -87,6 +131,10 @@ function display(){
   sections.forEach((k,i)=>el(k).setAttribute('aria-pressed',String(selected===i)));
   const stamp=el('stamp'),cards=el('cards');stamp.textContent='';cards.textContent='';
   el('hint').textContent=t('القراءة من الجدول المفتوح كل ٥ ثوانٍ. استخدم «صفحة الراوتر» لتغيير الجدول أو تحديثه.','Reads the open table every 5 seconds. Use Router page to change or refresh it.');
+  const jump=el('jump');
+  jump.hidden=!!live;
+  jump.href='router55://'+sections[selected];
+  jump.textContent=selected?t('فتح حالة الخط في الراوتر','Open DSL status on router'):t('فتح جدول الاستهلاك في الراوتر','Open Traffic Monitor on router');
   if(!snap){
     add(cards,'article',t('من صفحة الراوتر افتح ','On the router page open ')+(selected?'Advanced › Status › DSL':'Advanced › System Tools › Traffic Monitor')+t(' وانتظر ظهور الأرقام.',' and wait for values.'),'empty');
     return;
@@ -96,48 +144,56 @@ function display(){
   const down=t('تنزيل ↓','Down ↓'),up=t('رفع ↑','Up ↑');
   if(!selected){
     chart(cards);
-    add(cards,'small',t('الشريط يقارن الاستهلاك بأعلى صف ظاهر','Bars compare usage with the largest visible row'));
+    add(cards,'small',t('الأكثر استهلاكًا أولًا · مقارنة بأعلى جهاز','Highest usage first · Relative to top device'));
     const max=Math.max(1,...snap.rows.map(r=>amount(r[4])));
-    snap.rows.forEach(([name,band,u,d,usage],i)=>{
+    snap.rows.map((row,i)=>({row,i})).sort((a,b)=>amount(b.row[4])-amount(a.row[4])).forEach(({row:[name,band,u,d,usage],i})=>{
       const box=add(cards,'article'),head=add(box,'div',undefined,'row');
-      add(head,'bdi',name==='Unknown'||name==='—'?t('غير معروف','Unknown')+' #'+(i+1):name);
+      const identity=add(head,'div',undefined,'device');
+      deviceIcon(identity,!/G$/i.test(band));
+      add(identity,'bdi',name==='Unknown'||name==='—'?t('غير معروف','Unknown')+' #'+(i+1):name);
       add(head,'span',band,'badge').dir='ltr';
       const stats=add(box,'div',undefined,'stats');
-      metric(stats,down,d);metric(stats,up,u);metric(stats,t('استهلاك','Usage'),usage);
+      metric(stats,down,speed(amount(d)));metric(stats,up,speed(amount(u)));metric(stats,t('استهلاك','Usage'),usage);
       add(add(box,'div',undefined,'track'),'div',undefined,'fill').style.width=100*amount(usage)/max+'%';
     });
   }else{
+    quality(cards,snap.rows);
     const peak=snap.rows.find(r=>r[0]===1);
     snap.rows.forEach(([id,u,d])=>{
       const box=add(cards,'article'),head=add(box,'div',undefined,'row');
-      add(head,'h2',labels[id]);add(head,'small',units[id]);
+      add(head,'h2',labels[id]);add(head,'small',id<2?'Mbps':units[id]);
       const stats=add(box,'div',undefined,'stats');
-      metric(stats,down,d,id===0&&peak?+d/+peak[2]:NaN);
-      metric(stats,up,u,id===0&&peak?+u/+peak[1]:NaN,true);
+      metric(stats,down,id<2?(+d/1000).toFixed(3):d,id===0&&peak?+d/+peak[2]:NaN);
+      metric(stats,up,id<2?(+u/1000).toFixed(3):u,id===0&&peak?+u/+peak[1]:NaN,true);
       if(id===0&&peak)add(box,'small',t('مقارنة بأقصى سرعة مقدّرة','Relative to attainable rates'));
     });
   }
 }
 sections.forEach((k,i)=>el(k).onclick=()=>{manual=true;selected=i;display()});
 function update(data){
-  if(data && data.login===true){snapshots=[null,null];trend=[];manual=false;selected=0}
+  if(data && data.login===true){snapshots=[null,null];trend=[];times=[];manual=false;selected=0}
   const previous=active;
   active=[data && data.devices,data && data.line].map((rows,i)=>{
     if(!Array.isArray(rows)||!rows.length||rows.length>(i?5:100)||!rows.every(r=>valid(r,i)))return false;
     snapshots[i]={rows,time:new Date().toTimeString().slice(0,8)};
     if(i===0){
-      if(!previous[0])trend=[];
+      if(!previous[0]){trend=[];times=[];}
+      times.push(snapshots[i].time);
       trend.push([3,2].map(k=>rows.reduce((sum,r)=>sum+amount(r[k]),0)));
-      if(trend.length>30)trend.shift();
+      if(trend.length>30){trend.shift();times.shift();}
     }
     return true;
   });
-  if(!manual && active.includes(true))selected=active.indexOf(true);
-  el('notice').textContent=data && data.login?t('سجّل الدخول من صفحة الراوتر','Sign in on the router page'):
+  if(active.includes(true) && (!manual || active.some((value,i)=>value&&!previous[i]))){
+    manual=false;
+    selected=active.indexOf(true);
+  }
+  el('notice').textContent=data===null?t('في انتظار قراءة من الراوتر','Waiting for the router'):data && data.login?t('سجّل الدخول من صفحة الراوتر','Sign in on the router page'):
     active[0]?t('قراءة جدول استهلاك الأجهزة','Reading Traffic Monitor'):
     active[1]?t('قراءة بيانات الخط','Reading DSL status'):
     t('لا يوجد جدول مدعوم مفتوح الآن','No supported table detected');
   display();
+  if(data && data.login===true)el('jump').hidden=true;
 }
 function receive(encoded){
   try{
