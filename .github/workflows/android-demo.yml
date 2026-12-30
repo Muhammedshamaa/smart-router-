@@ -1,13 +1,13 @@
-name: Smart Router Android
+name: Smart Router Android RC8
 on:
   workflow_dispatch:
   push:
-    branches: [main, development/vault-and-demo-v2, development/vr600-compatibility, development/vr600-reader, development/vr600-dashboard, development/vr600-dashboard-5-5, development/router-6-rc, development/router-7-standalone]
+    branches: [build/rc8-android]
 permissions:
   contents: read
 jobs:
   test-and-package:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -47,9 +47,9 @@ jobs:
           npm ci
           npx --no-install cap add android
           python3 privacy/apply.py
-      - name: Assemble debug, instrumented test and unsigned release packages
+      - name: Build debug APK and instrumentation tests
         working-directory: android-demo/android
-        run: bash gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease :app:bundleRelease
+        run: bash gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
       - uses: actions/upload-artifact@v4
         with:
           name: Smart-Router-8-RC1
@@ -62,17 +62,9 @@ jobs:
           path: android-demo/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           if-no-files-found: error
           retention-days: 2
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Smart-Router-8-unsigned
-          path: |
-            android-demo/android/app/build/outputs/apk/release/app-release-unsigned.apk
-            android-demo/android/app/build/outputs/bundle/release/app-release.aab
-          if-no-files-found: error
-          retention-days: 7
   emulator:
     needs: test-and-package
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
