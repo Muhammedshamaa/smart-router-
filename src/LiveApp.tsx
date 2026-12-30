@@ -1,3 +1,4 @@
+import DirectCheck from './components/DirectCheck';
 import {androidNetwork} from './localNetwork';
 import {useEffect,useRef,useState} from 'react';
 import {House, LockKeyhole, Moon, QrCode, Router, Sun, Wrench} from 'lucide-react';
@@ -58,11 +59,12 @@ export default function LiveApp(){
             {ar?'فتح الباقة والسجل':'Open plan and history'}
           </button>}
         </section>
+        <DirectCheck ar={ar}/>
         <details>
           <summary className="cursor-pointer py-3 font-bold">{ar?'تحديث البيانات عبر صفحة الراوتر':'Update using the router page'}</summary>
           <LocalRouter t={t}/>
         </details>
-        <small className="text-center">Smart Router · 6.0 RC1</small>
+        <small className="text-center">Smart Router · 7.1 Test</small>
       </>}
       {tab===1&&<><Compatibility t={t}/><LineComparison t={t}/></>}
       {tab===2&&<WifiTab status={null} supportsWifi={false} busy={false} t={t} onToggleWifi={()=>{}} onCopy={copy} onError={s=>tell(s,'err')}/>}

@@ -70,6 +70,68 @@ public class LocalNetworkPlugin extends Plugin {
 
     private Snapshot snapshot() { return snapshot(manager()); }
 
+    private volatile VrTransport direct;
+    private android.app.AlertDialog prompt;
+
+    private void replyDirect(PluginCall call,String state,String version){
+        checking.set(false);
+        JSObject result=new JSObject();
+        result.put("state",state);
+        if(version!=null)result.put("version",version);
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public void verifyHome(PluginCall call){
+        if(!checking.compareAndSet(false,true)){call.reject("Busy");return;}
+        getActivity().runOnUiThread(()->{
+            Snapshot home=snapshot();
+            if(paused || Build.VERSION.SDK_INT<28 || !home.matches(call) || !"192.168.1.1".equals(home.gateway.getHostAddress())){
+                replyDirect(call,"changed",null);return;
+            }
+            boolean ar="ar".equals(call.getString("language"));
+            android.widget.EditText input=new android.widget.EditText(getActivity());
+            input.setHint(ar?"كلمة مرور إدارة الراوتر":"Router admin password");
+            input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            input.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+            input.setSaveEnabled(false);
+            prompt=new android.app.AlertDialog.Builder(getActivity())
+                .setTitle("Archer VR600 · 192.168.1.1")
+                .setMessage(ar?"على واي فاي البيت الموثوق فقط. اتصال HTTP لا يؤكد هوية الراوتر. اقفل جلسات الإدارة الأول. محاولة واحدة لقراءة الإصدار بدون حفظ كلمة السر.":"Trusted home Wi-Fi only. HTTP cannot verify router identity. Close other admin sessions first. One firmware check. Password is not saved.")
+                .setView(input)
+                .setNegativeButton(android.R.string.cancel,(d,w)->d.cancel())
+                .setOnCancelListener(d->{input.setText("");replyDirect(call,"cancel",null);})
+                .setPositiveButton(ar?"قراءة الإصدار":"Read firmware",(d,w)->{
+                    String secret=input.getText().toString();
+                    input.setText("");
+                    if(secret.isEmpty() || secret.length()>128){replyDirect(call,"invalid",null);return;}
+                    new Thread(()->verifyOnce(call,home,secret),"HomeIdentity").start();
+                }).create();
+            prompt.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+            prompt.show();
+        });
+    }
+
+    private void verifyOnce(PluginCall call,Snapshot home,String secret){
+        String status="changed", version=null;
+        VrSession check=null;
+        try {
+            if(paused || !snapshot().matches(call))return;
+            VrTransport transport=new VrTransport(home.network,()->!paused && snapshot().matches(call));
+            direct=transport;
+            check=new VrSession(transport);
+            version=check.verify(secret);
+            status=check.logoutConfirmed?"verified":"cleanup";
+        }catch(Exception ignored){
+            status=check==null?"unavailable":check.stage;
+        }finally{
+            if(direct!=null)direct.close();
+            direct=null;
+            if(paused || !snapshot().matches(call)){status="changed";version=null;}
+            replyDirect(call,status,version);
+        }
+    }
+
     @PluginMethod
     public void openJournal(PluginCall call) {
         getActivity().runOnUiThread(() -> {
@@ -209,6 +271,10 @@ public class LocalNetworkPlugin extends Plugin {
     @Override
     protected void handleOnPause() {
         paused = true;
+        VrTransport running=direct;
+        if(running!=null)running.close();
+        if(prompt!=null && prompt.isShowing())prompt.cancel();
+        prompt=null;
         Socket socket = pending;
         if (socket != null) {
             try { socket.close(); } catch (IOException ignored) {}

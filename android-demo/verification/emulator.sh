@@ -31,11 +31,11 @@ adb shell input keyevent 82
 adb shell wm dismiss-keyguard || true
 adb install app-debug.apk
 adb install app-debug-androidTest.apk
-adb shell am instrument -w -e class com.muhammedshamaa.smartrouter.demo.LocalLedgerTest com.muhammedshamaa.smartrouter.demo.home6.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/results"
+adb shell am instrument -w -e class com.muhammedshamaa.smartrouter.demo.LocalLedgerTest com.muhammedshamaa.smartrouter.demo.direct71.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/results"
 grep -q "OK (2 tests)" "$RUNNER_TEMP/results"
-adb shell am start -W -n com.muhammedshamaa.smartrouter.demo.home6/com.muhammedshamaa.smartrouter.demo.MainActivity
+adb shell am start -W -n com.muhammedshamaa.smartrouter.demo.direct71/com.muhammedshamaa.smartrouter.demo.MainActivity
 sleep 8
-adb shell pidof com.muhammedshamaa.smartrouter.demo.home6
+adb shell pidof com.muhammedshamaa.smartrouter.demo.direct71
 adb shell uiautomator dump /sdcard/launch.xml
 adb shell cat /sdcard/launch.xml > "$RUNNER_TEMP/launch.xml"
 if ! grep -q VR600 "$RUNNER_TEMP/launch.xml"; then
