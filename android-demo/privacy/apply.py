@@ -43,12 +43,14 @@ ET.ElementTree(current).write(xml / 'data_extraction_rules.xml')
 # Use a separate installation for the experimental HTTP reader, away from existing vaults.
 gradle = main.parents[1] / 'build.gradle'
 original = 'applicationId "com.muhammedshamaa.smartrouter.demo"'
-reader_id = 'applicationId "com.muhammedshamaa.smartrouter.demo.dashboard552"'
+reader_id = 'applicationId "com.muhammedshamaa.smartrouter.demo.home6"'
 content = gradle.read_text().replace(original, reader_id).replace('applicationId "com.muhammedshamaa.smartrouter.demo.reader"', reader_id)
 content = content.replace('applicationId "com.muhammedshamaa.smartrouter.demo.reader3"', reader_id)
 content = content.replace('applicationId "com.muhammedshamaa.smartrouter.demo.dashboard5"', reader_id)
 content = content.replace('applicationId "com.muhammedshamaa.smartrouter.demo.dashboard55"', reader_id)
 content = content.replace('applicationId "com.muhammedshamaa.smartrouter.demo.dashboard551"', reader_id)
+content = content.replace('applicationId "com.muhammedshamaa.smartrouter.demo.dashboard552"', reader_id)
+content = content.replace('versionCode 1\n', 'versionCode 60001\n').replace('versionName "1.0"', 'versionName "6.0-rc1"')
 if reader_id not in content:
     raise RuntimeError('Unexpected Android application ID')
 gradle.write_text(content)
@@ -56,12 +58,15 @@ assets = main / 'assets'
 assets.mkdir(exist_ok=True)
 for script in ('reader.js', 'dashboard.html', 'navigate.js'):
     copyfile(here.parent / 'network' / script, assets / script)
+dashboard = assets / 'dashboard.html'
+extensions = '\n'.join((here.parent / 'network' / name).read_text() for name in ['usage.js','journal.js'])
+dashboard.write_text(dashboard.read_text().replace('// EXTENSIONS',extensions))
 activity = 'com.muhammedshamaa.smartrouter.demo.ReaderActivity'
 if not any(tag.get(attr) == activity for tag in app.findall('activity')):
     ET.SubElement(app, 'activity', {attr: activity, f'{{{ns}}}exported':'false',
         f'{{{ns}}}process':':reader', f'{{{ns}}}theme':'@android:style/Theme.Material.Light.NoActionBar'})
 app.set(f'{{{ns}}}networkSecurityConfig','@xml/router_network')
-app.set(f'{{{ns}}}label','Smart Router 5.5.2')
+app.set(f'{{{ns}}}label','Smart Router 6 RC1')
 (xml / 'router_network.xml').write_text("""<network-security-config>
     <base-config cleartextTrafficPermitted="false"/>
     <domain-config cleartextTrafficPermitted="true">
@@ -71,5 +76,10 @@ app.set(f'{{{ns}}}label','Smart Router 5.5.2')
 
 for tag in app.findall('activity'):
     if tag.get(attr, '').endswith('.MainActivity'):
-        tag.set(f'{{{ns}}}label', 'Smart Router 5.5.2')
+        tag.set(f'{{{ns}}}label', 'Smart Router 6 RC1')
 tree.write(manifest, encoding='utf-8', xml_declaration=True)
+
+# Instrumentation code is compiled only for the Android test package.
+checks = main.parent / 'androidTest/java/com/muhammedshamaa/smartrouter/demo'
+checks.mkdir(exist_ok=True, parents=True)
+copyfile(here.parent / 'verification/LocalLedgerTest.java', checks / 'LocalLedgerTest.java')

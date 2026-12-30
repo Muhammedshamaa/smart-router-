@@ -2,9 +2,9 @@ import {test} from 'node:test';
 import {strict as assert} from 'node:assert';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
-const script=readFileSync('android-demo/network/dashboard.html','utf8').split('<script>')[1].split('</script>')[0];
+const script=readFileSync('android-demo/network/dashboard.html','utf8').replace('// EXTENSIONS',()=>['usage','journal'].map(n=>readFileSync('android-demo/network/'+n+'.js','utf8')).join('\n')).split('<script>')[1].split('</script>')[0];
 function setup(){
-  const element=()=>({children:[],style:{},setAttribute(){},appendChild(x){this.children.push(x)},
+  const element=()=>({hidden:true,children:[],style:{},setAttribute(){},appendChild(x){this.children.push(x)},
     set textContent(v){this.text=v;this.children=[]},get textContent(){return (this.text||'')+this.children.map(c=>c.textContent).join(' ')}});
   const nodes={};
   const ctx=vm.createContext({atob,TextDecoder,location:{hash:''},document:{documentElement:element(),
