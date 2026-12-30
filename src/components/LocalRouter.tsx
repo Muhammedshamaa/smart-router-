@@ -1,3 +1,4 @@
+import {GatewayStatus} from './GatewayStatus';
 import { useEffect, useRef, useState } from 'react';
 import {liveAccess,profile} from '../routerProfiles';
 import {HiLinkStatus} from './HiLinkStatus';
@@ -113,6 +114,7 @@ export function LocalRouter({ t, model="generic" }: Props) {
             info.internet==='portal'?(ar?'الشبكة تطلب تسجيل الدخول':'Network sign-in required'):
             (ar?'أندرويد لم يؤكد الوصول للإنترنت':'Internet access unconfirmed')}
         </p>}
+        {info.state==='ready' && <GatewayStatus key={info.networkId+':'+info.gateway} ar={ar} route={info}/>}
         {info.state==='ready' && access==='hilink' && <HiLinkStatus key={info.networkId+':'+info.gateway} route={info} ar={ar}/>}
         {info.state==='ready' && profile(model).access!=='basic' && access==='basic' && <p role="status">
           {ar?'العنوان الحالي يدعم الفحص العام فقط.':'Only basic checks are available for this gateway.'}

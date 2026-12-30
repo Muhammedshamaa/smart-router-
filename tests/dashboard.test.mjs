@@ -97,3 +97,13 @@ test('empty offline journal does not claim zero usage, saves a single renewal da
   assert.equal(run('book.renew'),25);
   assert.doesNotMatch(nodes.journal.textContent,/المتبقي/);
 });
+test('manual ISP usage is separate, survives reopening and expires at renewal',()=>{
+  const {run,nodes}=setup();
+  run("let stored='';globalThis.prompt=(op,value)=>op==='load'?stored:(stored=value,'ok');openLocalJournal();configure()");
+  run("const card=el('modal').children[0];card.children[1].children[0].value='300';card.children[3].children[0].value='250.5';card.children.at(-1).children[1].onclick();openLocalJournal()");
+  assert.equal(run('book.providerReading.gb'),250.5);
+  assert.match(nodes.journal.textContent,/49\.500 GB/);
+  assert.equal(run("Object.keys(book.days).length"),0);
+  run("book.providerReading.cycle='2020-03-01';renderJournal()");
+  assert.doesNotMatch(nodes.journal.textContent,/49\.500 GB/);
+});

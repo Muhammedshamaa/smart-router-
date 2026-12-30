@@ -70,6 +70,32 @@ public class LocalNetworkPlugin extends Plugin {
 
     private Snapshot snapshot() { return snapshot(manager()); }
 
+    private volatile HomeGateway homeGateway;
+    @PluginMethod
+    public void homeReport(PluginCall call){
+        if(paused || Build.VERSION.SDK_INT<28 || !checking.compareAndSet(false,true)){
+            call.reject("Unavailable");return;
+        }
+        new Thread(()->{
+            JSObject result=new JSObject();
+            try{
+                Snapshot route=snapshot();
+                if(paused || !route.matches(call))throw new IOException();
+                homeGateway=new HomeGateway(route.network,route.gateway,()->!paused && snapshot().matches(call));
+                java.util.Map<String,String> fields=homeGateway.report();
+                for(java.util.Map.Entry<String,String> field:fields.entrySet())result.put(field.getKey(),field.getValue());
+                result.put("state",fields.isEmpty()?"unsupported":"ok");
+            }catch(Exception unavailable){
+                result.put("state","unsupported");
+            }finally{
+                if(homeGateway!=null)homeGateway.close();
+                homeGateway=null;
+                checking.set(false);
+            }
+            if(paused || !snapshot().matches(call))call.reject("Changed");else call.resolve(result);
+        },"HomeGatewayReport").start();
+    }
+
     private volatile HiLink modem;
 
     @PluginMethod
@@ -99,11 +125,19 @@ public class LocalNetworkPlugin extends Plugin {
     private volatile VrTransport direct;
     private android.app.AlertDialog prompt;
 
-    private void replyDirect(PluginCall call,String state,String version){
+    private void replyDirect(PluginCall call,String state,String version){replyDirect(call,state,version,null);}
+
+    private void replyDirect(PluginCall call,String state,String version,VrSession session){
         checking.set(false);
         JSObject result=new JSObject();
         result.put("state",state);
-        if(version!=null)result.put("version",version);
+        if(version!=null){
+            result.put("version",version);
+            if(session!=null){
+                if(session.clients!=null)result.put("clients",new org.json.JSONArray(session.clients));
+                for(java.util.Map.Entry<String,String> field:session.rates.entrySet())result.put(field.getKey(),field.getValue());
+            }
+        }
         call.resolve(result);
     }
 
@@ -133,11 +167,13 @@ public class LocalNetworkPlugin extends Plugin {
         },"CheckRouter").start();
     }
 
-    private void finishDirect(PluginCall call,String status,String version){
+    private void finishDirect(PluginCall call,String status,String version){finishDirect(call,status,version,null);}
+
+    private void finishDirect(PluginCall call,String status,String version,VrSession session){
         if(direct!=null)direct.close();
         direct=null;
         if(paused || !snapshot().matches(call)){status="changed";version=null;}
-        replyDirect(call,status,version);
+        replyDirect(call,status,version,session);
     }
 
     private void askOwner(PluginCall call,VrSession prepared){
@@ -153,11 +189,11 @@ public class LocalNetworkPlugin extends Plugin {
             input.setSaveEnabled(false);
             prompt=new android.app.AlertDialog.Builder(getActivity())
                 .setTitle("Archer VR600 · 192.168.1.1")
-                .setMessage(ar?"نجح فحص التوافق. استخدم واي فاي البيت الموثوق فقط. اتصال HTTP لا يؤكد هوية الراوتر. اقفل جلسات الإدارة الأول. محاولة واحدة لقراءة الإصدار بدون حفظ كلمة السر.":"Compatibility check passed. Trusted home Wi-Fi only. HTTP cannot verify router identity. Close other admin sessions first. One firmware check. Password is not saved.")
+                .setMessage(ar?"نجح فحص التوافق. استخدم واي فاي البيت الموثوق فقط. اتصال HTTP لا يؤكد هوية الراوتر. اقفل جلسات الإدارة الأول. محاولة واحدة لقراءة الإصدار والأجهزة وسرعة الخط بدون حفظ كلمة السر.":"Compatibility check passed. Trusted home Wi-Fi only. HTTP cannot verify router identity. Close other admin sessions first. Read firmware, device names and DSL rates once. Password is not saved.")
                 .setView(input)
                 .setNegativeButton(android.R.string.cancel,(d,w)->d.cancel())
                 .setOnCancelListener(d->{input.setText("");finishDirect(call,"cancel",null);})
-                .setPositiveButton(ar?"قراءة الإصدار":"Read firmware",(d,w)->{
+                .setPositiveButton(ar?"قراءة البيانات":"Read status",(d,w)->{
                     String secret=input.getText().toString();
                     input.setText("");
                     if(secret.isEmpty() || secret.length()>128){finishDirect(call,"invalid",null);return;}
@@ -177,7 +213,7 @@ public class LocalNetworkPlugin extends Plugin {
         }catch(Exception ignored){
             status=check.stage;
         }finally{
-            finishDirect(call,status,version);
+            finishDirect(call,status,version,check);
         }
     }
 
@@ -332,6 +368,8 @@ public class LocalNetworkPlugin extends Plugin {
     @Override
     protected void handleOnPause() {
         paused = true;
+        HomeGateway runningReport=homeGateway;
+        if(runningReport!=null)runningReport.close();
         HiLink modemCheck=modem;
         if(modemCheck!=null)modemCheck.close();
         VrTransport running=direct;

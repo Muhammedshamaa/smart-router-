@@ -44,6 +44,12 @@ public class LocalLedgerTest {
         assertEquals("unsupported",HiLink.parse("<!DOCTYPE xml><response/>",false,out));
     }
 
+    @Test public void readGatewayModelWithoutNetwork() throws Exception {
+        String xml="<root xmlns='urn:schemas-upnp-org:device-1-0'><device><deviceType>urn:schemas-upnp-org:device:InternetGatewayDevice:1</deviceType><modelName>H188A</modelName></device></root>";
+        GatewayReport reader=new GatewayReport("192.168.1.1",(uri,action,body)->xml);
+        assertEquals("H188A",reader.read(java.net.URI.create("http://192.168.1.1/device.xml")).get("model"));
+    }
+
     @Test public void liveHomeIsRendered() throws Exception {
         android.app.Instrumentation runner=InstrumentationRegistry.getInstrumentation();
         Context context=runner.getTargetContext();
@@ -65,7 +71,7 @@ public class LocalLedgerTest {
 
     @Test public void ledgerRoundTripAndIdentity() throws Exception {
         Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
-        assertTrue(context.getPackageName().endsWith(".egypt72"));
+        assertTrue(context.getPackageName().endsWith(".multi80"));
         LocalLedger first=new LocalLedger(context);
         assertEquals("",first.transfer("load",""));
         String raw="{\"addresses\":[\"02AA00000001\",\"02AA00000002\"],\"devices\":[[],[]]}";

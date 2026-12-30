@@ -114,6 +114,33 @@ final class VrSession {
     }
 
     private static final String STACK="#0,0,0,0,0,0#0,0,0,0,0,0]0,";
+    final Map<String,String> rates=new LinkedHashMap<>();
+    List<String> clients;
+    static Map<String,String> syncRates(String data){
+        Map<String,String> fields=new LinkedHashMap<>();
+        String body=data.replace("\r","").trim();
+        if(!body.endsWith("[error]0"))return fields;
+        Matcher m=Pattern.compile("(?m)^((?:downstream|upstream)(?:Curr|Max)Rate)=([0-9]{1,9})$").matcher(body);
+        while(m.find())fields.put(m.group(1),m.group(2));
+        return fields;
+    }
+    static List<String> online(String data)throws IOException{
+        String body=data.replace("\r","").trim();
+        if(!body.endsWith("[error]0"))throw new IOException();
+        List<String> names=new ArrayList<>();
+        for(String record:body.split("(?m)^\\[")){
+            if(record.startsWith("error]")||record.isEmpty())continue;
+            if(!record.matches("(?s)[0-9,]+\\][0-9]+\\n.*"))throw new IOException();
+            String active=capture(record,"(?m)^active=([01])$");
+            if("1".equals(active)){
+                Matcher m=Pattern.compile("(?m)^hostName=([^\\n]{0,128})$").matcher(record);
+                String name=m.find()?m.group(1).replaceAll("[\\p{Cntrl}\\p{Cf}]","").trim():"";
+                names.add(name.length()>64?name.substring(0,64):name);
+            }
+            if(names.size()>256)throw new IOException();
+        }
+        return names;
+    }
     String verify(String password) throws Exception {
         if(password==null || password.isEmpty() || password.length()>128 || !"ready".equals(stage))throw new IOException();
         stage="login";
@@ -130,7 +157,16 @@ final class VrSession {
             stage="session";
             token=capture(http.request("/",null,null),"\\bvar\\s+token\\s*=\\s*\"([a-zA-Z0-9_-]{8,128})\"");
             stage="firmware";
-            return firmware(exchange("1\r\n[IGD_DEV_INFO"+STACK+"3\r\nhardwareVersion\r\nmodelName\r\nsoftwareVersion\r\n",false));
+            String version=firmware(exchange("1\r\n[IGD_DEV_INFO"+STACK+"3\r\nhardwareVersion\r\nmodelName\r\nsoftwareVersion\r\n",false));
+            // These read-only objects are optional even on a matching VR600.
+            try {
+                rates.putAll(syncRates(exchange("1\r\n[WAN_DSL_INTF_CFG#1,0,0,0,0,0#0,0,0,0,0,0]0,4\r\n"+
+                    "downstreamCurrRate\r\nupstreamCurrRate\r\ndownstreamMaxRate\r\nupstreamMaxRate\r\n",false)));
+            } catch(Exception unavailable){rates.clear();}
+            try {
+                clients=online(exchange("5\r\n[LAN_HOST_ENTRY"+STACK+"2\r\nhostName\r\nactive\r\n",false));
+            } catch(Exception unavailable){clients=null;}
+            return version;
         } finally {
             try {
                 String end=exchange("8\r\n[/cgi/logout"+STACK+"0\r\n\r\n",false);

@@ -99,17 +99,23 @@ function enable(){
   },t('تفعيل','Enable'));
 }
 function configure(){
-  let cap,day;
+  let cap,day,used;
   modal(t('إعداد الباقة','Set plan'),box=>{
     cap=field(box,t('حجم الباقة بالجيجابايت','Plan size in GB'),book.plan||'','number');
     day=add(add(box,'label',t('يوم التجديد الشهري','Monthly renewal day')),'select');
     for(let i=1;i<=31;i++)add(day,'option',String(i)).value=String(i);
     day.value=String(book.renew);
+    used=field(box,t('المستهلك حسب الشركة بالجيجابايت · اختياري','Usage reported by provider in GB · optional'),'','number');
+    used.step='any';used.min='0';
+    add(box,'small',t('اكتب قراءة جديدة عند تحديثها فقط. تُعرض منفصلة عن عدادات الراوتر.','Enter only a new reading. It is kept separate from router counters.'));
     add(box,'small',t('التنبيه عند ٥٠٪ و٨٠٪ و٩٠٪ أثناء القراءة.','Alerts at 50%, 80% and 90% while reading.'));
   },()=>{
     const limit=Number(cap.value),renewal=Number(day.value);
     if(!(limit>0&&limit<=100000&&Number.isInteger(renewal)&&renewal>=1&&renewal<=31))return t('راجع الحجم واليوم','Check size and renewal day');
-    const previous={plan:book.plan,renew:book.renew,warned:book.warned};
+    if(used.validity && used.validity.badInput || used.value && !(Number(used.value)>=0&&Number(used.value)<=1000000))return t('راجع الاستهلاك','Check usage');
+    const previous={plan:book.plan,renew:book.renew,warned:book.warned,providerReading:book.providerReading};
+    if(book.renew!==renewal || book.plan!==limit)delete book.providerReading;
+    if(used.value)book.providerReading={gb:Number(used.value),at:Date.now(),cycle:cycleStart(new Date(),renewal)};
     if(book.plan!==limit||book.renew!==renewal)book.warned=0;
     book.plan=limit;book.renew=renewal;record();
     if(recording && saveError){
@@ -141,8 +147,15 @@ function renderJournal(){
   }else add(box,'b',size(data.total),'big');
   if(tab==='cycle'&&book.plan){
     const limit=book.plan*1e9;
-    if(!localOnly || book.seen)add(box,'p',t('المتبقي المقدّر · ','Estimated remaining · ')+size(Math.max(0,limit-data.total)));
-    add(add(box,'div',undefined,'track'),'div',undefined,'fill').style.width=Math.min(100,data.total*100/limit)+'%';
+    const bill=book.providerReading;
+    if(bill && bill.cycle===cycle){
+      add(box,'h2',t('قراءة الشركة المدخلة يدويًا','Manual provider reading'));
+      add(box,'small',new Date(bill.at).toLocaleString(ar?'ar-EG':'en-GB'));
+      add(box,'p',t('المستهلك · ','Used · ')+bill.gb+' GB');
+      add(box,'p',t('المتبقي وقت القراءة · ','Remaining at entry · ')+size(Math.max(0,limit-bill.gb*1e9)));
+      if(bill.gb>=book.plan*0.8)add(box,'b',t('استهلكت ٨٠٪ أو أكثر','80% or more used'));
+    }else if(!localOnly || book.seen)add(box,'p',t('المتبقي المقدّر · ','Estimated remaining · ')+size(Math.max(0,limit-data.total)));
+    add(add(box,'div',undefined,'track'),'div',undefined,'fill').style.width=Math.min(100,(bill&&bill.cycle===cycle?bill.gb*1e9:data.total)*100/limit)+'%';
     add(box,'small',book.plan+' GB · '+t('يوم التجديد ','Renewal day ')+book.renew);
   }
   action(box,t('إعداد الباقة','Plan settings'),configure);

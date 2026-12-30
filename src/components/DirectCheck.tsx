@@ -30,7 +30,8 @@ const messages:Record<string,[string,string]>={
 };
 export default function DirectCheck({ar}:{ar:boolean}){
   const bridge=androidNetwork();
-  const [result,set]=useState({state:'',version:''});
+  type Snapshot={state:string;version:string;clients?:string[];downstreamCurrRate?:string;upstreamCurrRate?:string;downstreamMaxRate?:string;upstreamMaxRate?:string};
+  const [result,set]=useState<Snapshot>({state:'',version:''});
   const epoch=useRef(0);
   useEffect(()=>{
     const reset=()=>{epoch.current++;set({state:'',version:''})};
@@ -45,20 +46,29 @@ export default function DirectCheck({ar}:{ar:boolean}){
       const info=await readNetwork(bridge!);
       if(id!==epoch.current)return;
       if(info.state!=='ready'||info.gateway!=='192.168.1.1'){set({state:'changed',version:''});return}
-      const data=await bridge!.nativePromise('LocalNetwork','verifyHome',{profile:'vr600v3',phone:info.phone,gateway:info.gateway,networkId:info.networkId,language:ar?'ar':'en'}) as {state:string;version?:string};
-      if(id===epoch.current)set({state:data.state,version:data.version||''});
+      const data=await bridge!.nativePromise('LocalNetwork','verifyHome',{profile:'vr600v3',phone:info.phone,gateway:info.gateway,networkId:info.networkId,language:ar?'ar':'en'}) as Snapshot;
+      if(id===epoch.current)set({...data,state:data.state,version:data.version||''});
     }catch{if(id===epoch.current)set({state:'unavailable',version:''})}
   }
   const diagnostic=/^(P0[1-9]|HTTP-[0-9]{3}|timeout)$/.test(result.state);
   const label=messages[result.state]?.[ar?0:1]||(ar?'الراوتر لم يقبل طلب الفحص.':'Unexpected HTTP status.');
   return <NeoCard bg={COLORS.WHITE} padding="p-4">
     <h2 className="font-bold">{ar?'الاتصال المباشر · تجريبي':'Direct connection · Test'}</h2>
-    <p className="my-3 text-sm">{ar?'هنفحص التوافق الأول. لو نجح، هتظهر نافذة كلمة مرور الإدارة لقراءة الإصدار.':'Compatibility is checked before asking for the admin password to read firmware.'}</p>
+    <p className="my-3 text-sm">{ar?'هنفحص التوافق الأول. لو نجح، هتظهر نافذة كلمة مرور الإدارة لقراءة الإصدار والأجهزة وسرعة الخط.':'Compatibility is checked before asking for the admin password to read firmware, connected devices and DSL rates.'}</p>
     <NeoButton fullWidth bg={COLORS.MINT} disabled={result.state==='busy'} onClick={verify}>{ar?'اختبر الاتصال المباشر':'Test direct connection'}</NeoButton>
     {result.state&&<div role="status" className="mt-3 text-sm">
       <p>{label}</p>
       {diagnostic&&<p className="font-bold"><bdi dir="ltr">{result.state}</bdi> · {ar?'لم تُرسل كلمة مرور.':'No password sent.'}</p>}
       {result.version&&<bdi dir="ltr">Archer VR600 V3 · {result.version}</bdi>}
+      {result.version&&<>
+        <div className="grid gap-1 my-2">
+          <b>{ar?'سرعات الخط':'DSL rates'} · kbps</b>
+          <p>{ar?'مزامنة':'Sync'} <bdi dir="ltr">↓ {result.downstreamCurrRate??'—'} · ↑ {result.upstreamCurrRate??'—'}</bdi></p>
+          <p>{ar?'أقصى تقدير':'Attainable'} <bdi dir="ltr">↓ {result.downstreamMaxRate??'—'} · ↑ {result.upstreamMaxRate??'—'}</bdi></p>
+        </div>
+        <b>{ar?'الأجهزة النشطة':'Active devices'} · {result.clients?.length??(ar?'غير متاح':'Unavailable')}</b>
+        {result.clients?.map((name,i)=><div key={i} className="py-1 break-all"><bdi>{name||((ar?'جهاز ':'Device ')+(i+1))}</bdi></div>)}
+      </>}
     </div>}
   </NeoCard>
 }

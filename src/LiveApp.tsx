@@ -1,5 +1,5 @@
 import {RouterPicker} from './components/RouterPicker';
-import {profile,type Provider} from './routerProfiles';
+import {providers,profile,type Provider} from './routerProfiles';
 import DirectCheck from './components/DirectCheck';
 import {androidNetwork} from './localNetwork';
 import {useEffect,useRef,useState} from 'react';
@@ -18,8 +18,14 @@ export default function LiveApp(){
   const ar=lang==='ar';
   const t=(key:TranslationKey,params?:Record<string,string|number>)=>translate(lang,key,params);
   const [dark,setDark]=useState(()=>matchMedia('(prefers-color-scheme: dark)').matches);
-  const [provider,setProvider]=useState<Provider>('other');
-  const [model,setModel]=useState('generic');
+  const [selection,changeSelection]=useState<{provider:Provider;model:string}>(()=>{
+    try{
+      const saved=JSON.parse(localStorage.getItem('router-choice-v1')||'null');
+      if(saved&&providers.includes(saved.provider))return {provider:saved.provider,model:profile(saved.model).id};
+    }catch{}
+    return {provider:'other',model:'generic'};
+  });
+  const {provider,model}=selection;
   const vr=profile(model).access==='vr600v3';
   const [tab,select]=useState(0);
   const [toast,setToast]=useState<ToastItem|null>(null);
@@ -64,10 +70,13 @@ export default function LiveApp(){
             {ar?'فتح الباقة والسجل':'Open plan and history'}
           </button>}
         </section>
-        <RouterPicker ar={ar} provider={provider} id={model} change={(p,id)=>{setProvider(p);setModel(id)}}/>
+        <RouterPicker ar={ar} provider={provider} id={model} change={(p,id)=>{
+          const next={provider:p,model:id};changeSelection(next);
+          try{localStorage.setItem('router-choice-v1',JSON.stringify(next))}catch{tell(t('storage_failed'),'err')}
+        }}/>
         {vr&&<DirectCheck ar={ar}/>}
         <LocalRouter key={provider+model} t={t} model={model}/>
-        <small className="text-center">Smart Router · 7.2 Test</small>
+        <small className="text-center">Smart Router · 8 RC1</small>
       </>}
       {tab===1&&<>{vr&&<Compatibility t={t}/>}<LineComparison t={t}/></>}
       {tab===2&&<WifiTab status={null} supportsWifi={false} busy={false} t={t} onToggleWifi={()=>{}} onCopy={copy} onError={s=>tell(s,'err')}/>}

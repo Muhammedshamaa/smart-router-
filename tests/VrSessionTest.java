@@ -11,6 +11,9 @@ public class VrSessionTest {
         catch(IOException expected){}
     }
     public static void main(String[] args)throws Exception{
+        assert VrSession.online("[1,0,0,0,0,0]0\nhostName=Phone\nactive=1\n[2,0,0,0,0,0]0\nactive=0\n[error]0").equals(java.util.List.of("Phone"));
+        assert VrSession.syncRates("downstreamCurrRate=40959\r\nupstreamCurrRate=10239\r\n[error]0").size()==2;
+        assert VrSession.syncRates("downstreamCurrRate=40959\n[error]1").isEmpty();
         String version="1.7.0 0.9.1 v009e.0 Build 240929 Rel.31907n";
         String body="[0,0,0,0,0,0]0\r\nmodelName=Archer VR600\r\nhardwareVersion=Archer VR600 v3 00000000\r\nsoftwareVersion="+version+"\r\n[error]0\r\n";
         assert VrSession.firmware(body).equals(version);

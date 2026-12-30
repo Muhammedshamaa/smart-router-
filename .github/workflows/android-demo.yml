@@ -25,6 +25,10 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      - name: Verify read-only gateway reports
+        run: |
+          javac -d "$RUNNER_TEMP" android-demo/network/GatewayReport.java tests/GatewayReportTest.java
+          java -ea -cp "$RUNNER_TEMP" com.muhammedshamaa.smartrouter.demo.GatewayReportTest
       - name: Verify VR600 read-only flow
         run: |
           javac -d "$RUNNER_TEMP" android-demo/network/VrSession.java tests/VrSessionTest.java
@@ -48,7 +52,7 @@ jobs:
         run: bash gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease :app:bundleRelease
       - uses: actions/upload-artifact@v4
         with:
-          name: Smart-Router-7.2-Test
+          name: Smart-Router-8-RC1
           path: android-demo/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
@@ -60,7 +64,7 @@ jobs:
           retention-days: 2
       - uses: actions/upload-artifact@v4
         with:
-          name: Smart-Router-7.2-unsigned
+          name: Smart-Router-8-unsigned
           path: |
             android-demo/android/app/build/outputs/apk/release/app-release-unsigned.apk
             android-demo/android/app/build/outputs/bundle/release/app-release.aab
@@ -80,7 +84,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: Smart-Router-7.2-Test
+          name: Smart-Router-8-RC1
       - uses: actions/download-artifact@v4
         with:
           name: android-instrumentation
