@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import {liveAccess,profile} from '../routerProfiles';
+import {HiLinkStatus} from './HiLinkStatus';
 import { ExternalLink, RefreshCw, Wifi } from 'lucide-react';
 import { COLORS, NeoButton, NeoCard, NeoField } from './NeoUI';
 import { localAdminUrl } from '../localAdmin';
@@ -6,9 +8,9 @@ import { androidNetwork, checkGateway, gatewayScheme, readNetwork,
   type CheckResult, type NetworkInfo } from '../localNetwork';
 import type { TranslationKey } from '../strings';
 
-type Props = { t: (key: TranslationKey) => string };
+type Props = { model?:string; t: (key: TranslationKey) => string };
 
-export function LocalRouter({ t }: Props) {
+export function LocalRouter({ t, model="generic" }: Props) {
   const bridge = androidNetwork();
   const [info, setInfo] = useState<NetworkInfo>({state: bridge ? 'reading' : 'web'});
   const [address, setAddress] = useState('');
@@ -16,6 +18,9 @@ export function LocalRouter({ t }: Props) {
   const epoch = useRef(0);
   const url = localAdminUrl(address);
   const scheme = info.state === 'ready' ? gatewayScheme(info, address) : null;
+
+  const ar=t('reader_language')==='ar';
+  const access=info.state==='ready'?liveAccess(model,info.gateway):'basic';
 
   function edit(value: string) {
     epoch.current++;
@@ -54,12 +59,12 @@ export function LocalRouter({ t }: Props) {
   }, [bridge]);
 
   async function openReader() {
-    if (!bridge || info.state !== 'ready' || scheme !== 'http' || result !== 'reachable'
+    if (access!=='vr600v3' || !bridge || info.state !== 'ready' || scheme !== 'http' || result !== 'reachable'
         || info.gateway !== '192.168.1.1' || !window.confirm(t('reader_warn'))) return;
     const token = ++epoch.current;
     try {
       await bridge.nativePromise('LocalNetwork', 'openReader', {
-        phone: info.phone, gateway: info.gateway, networkId: info.networkId, language: t('reader_language'),
+        profile:model, phone: info.phone, gateway: info.gateway, networkId: info.networkId, language: t('reader_language'),
       });
     } catch {
       if (token === epoch.current) setResult('readerError');
@@ -103,6 +108,17 @@ export function LocalRouter({ t }: Props) {
             ) : info.state !== 'web' && <p role="status" className="text-sm">{t(`net_${info.state}`)}</p>}
           </>
         )}
+        {info.state==='ready' && info.internet && <p className="text-sm font-bold" role="status">
+          {info.internet==='validated'?(ar?'أندرويد أكد اتصال الهاتف بالإنترنت':'Android confirmed internet access'):
+            info.internet==='portal'?(ar?'الشبكة تطلب تسجيل الدخول':'Network sign-in required'):
+            (ar?'أندرويد لم يؤكد الوصول للإنترنت':'Internet access unconfirmed')}
+        </p>}
+        {info.state==='ready' && access==='hilink' && <HiLinkStatus key={info.networkId+':'+info.gateway} route={info} ar={ar}/>}
+        {info.state==='ready' && profile(model).access!=='basic' && access==='basic' && <p role="status">
+          {ar?'العنوان الحالي يدعم الفحص العام فقط.':'Only basic checks are available for this gateway.'}
+        </p>}
+        <details><summary className="cursor-pointer py-2 font-bold">{ar?'اختبار البوابة وصفحة الإدارة':'Check gateway and open admin page'}</summary>
+        <div className="flex flex-col gap-3">
         <p className="text-sm">{t(info.state === 'ready' ? 'net_help' : 'local_help')}</p>
         {info.state !== 'reading' && <>
           <NeoField label={t('router_url')} value={address} onChange={edit} inputMode="url"
@@ -128,7 +144,7 @@ export function LocalRouter({ t }: Props) {
               {result && result !== 'checking' && <p role="status" className="text-sm font-semibold">
                 {result === 'readerError' ? t('reader_error') : t(`net_${result}`)}
               </p>}
-              {info.state === 'ready' && info.gateway === '192.168.1.1' && scheme === 'http'
+              {access==='vr600v3' && info.state === 'ready' && info.gateway === '192.168.1.1' && scheme === 'http'
                 && result === 'reachable' && <NeoButton bg={COLORS.MINT} fullWidth onClick={() => void openReader()}>
                   {t('reader_open')}
                 </NeoButton>}
@@ -139,6 +155,7 @@ export function LocalRouter({ t }: Props) {
             </>
           ) : address.trim() && <p role="alert">{t('local_error')}</p>}
         </>}
+        </div></details>
       </div>
     </NeoCard>
   );

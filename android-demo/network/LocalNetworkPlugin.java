@@ -70,6 +70,32 @@ public class LocalNetworkPlugin extends Plugin {
 
     private Snapshot snapshot() { return snapshot(manager()); }
 
+    private volatile HiLink modem;
+
+    @PluginMethod
+    public void readHiLink(PluginCall call){
+        if(paused || Build.VERSION.SDK_INT<28 || !checking.compareAndSet(false,true)){
+            call.reject("Unavailable");return;
+        }
+        new Thread(()->{
+            JSObject result=new JSObject();
+            try{
+                Snapshot route=snapshot();
+                if(!paused && route.matches(call) && HiLink.allowed(route.gateway.getHostAddress())){
+                    modem=new HiLink(route.network,route.gateway.getHostAddress(),()->!paused && snapshot().matches(call));
+                    result=modem.status();
+                }else result.put("state","changed");
+            }catch(Exception unavailable){
+                result.put("state","unsupported");
+            }finally{
+                if(modem!=null)modem.close();
+                modem=null;
+                checking.set(false);
+            }
+            if(paused || !snapshot().matches(call))call.reject("Changed");else call.resolve(result);
+        },"HomeModemStatus").start();
+    }
+
     private volatile VrTransport direct;
     private android.app.AlertDialog prompt;
 
@@ -86,7 +112,7 @@ public class LocalNetworkPlugin extends Plugin {
         if(!checking.compareAndSet(false,true)){call.reject("Busy");return;}
         new Thread(()->{
             Snapshot home=snapshot();
-            if(paused || Build.VERSION.SDK_INT<28 || !home.matches(call) || !"192.168.1.1".equals(home.gateway.getHostAddress())){
+            if(!"vr600v3".equals(call.getString("profile")) || paused || Build.VERSION.SDK_INT<28 || !home.matches(call) || !"192.168.1.1".equals(home.gateway.getHostAddress())){
                 replyDirect(call,"changed",null);return;
             }
             VrSession check=null;
@@ -179,7 +205,7 @@ public class LocalNetworkPlugin extends Plugin {
         getActivity().runOnUiThread(() -> {
             try {
                 Snapshot route = snapshot();
-                if (Build.VERSION.SDK_INT < 28 || paused || !route.matches(call)
+                if (!"vr600v3".equals(call.getString("profile")) || Build.VERSION.SDK_INT < 28 || paused || !route.matches(call)
                         || !"192.168.1.1".equals(route.gateway.getHostAddress())) {
                     call.reject("Reader unavailable");
                     return;
@@ -228,7 +254,18 @@ public class LocalNetworkPlugin extends Plugin {
 
     @PluginMethod
     public void current(PluginCall call) {
-        call.resolve(snapshot().json());
+        Snapshot route=snapshot();
+        JSObject data=route.json();
+        if(route.network!=null){
+            try {
+                NetworkCapabilities caps=manager().getNetworkCapabilities(route.network);
+                if(caps!=null){
+                    data.put("internet",caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)?"portal":
+                        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)?"validated":"unconfirmed");
+                }
+            }catch(SecurityException ignored){}
+        }
+        call.resolve(data);
     }
 
     @PluginMethod
@@ -285,6 +322,7 @@ public class LocalNetworkPlugin extends Plugin {
             }
             @Override public void onAvailable(Network network) { changed(); }
             @Override public void onLost(Network network) { changed(); }
+            @Override public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) { changed(); }
             @Override public void onLinkPropertiesChanged(Network network, LinkProperties props) { changed(); }
         };
         try { manager().registerDefaultNetworkCallback(observer); }
@@ -294,6 +332,8 @@ public class LocalNetworkPlugin extends Plugin {
     @Override
     protected void handleOnPause() {
         paused = true;
+        HiLink modemCheck=modem;
+        if(modemCheck!=null)modemCheck.close();
         VrTransport running=direct;
         if(running!=null)running.close();
         if(prompt!=null && prompt.isShowing())prompt.cancel();

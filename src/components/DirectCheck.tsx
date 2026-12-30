@@ -45,7 +45,7 @@ export default function DirectCheck({ar}:{ar:boolean}){
       const info=await readNetwork(bridge!);
       if(id!==epoch.current)return;
       if(info.state!=='ready'||info.gateway!=='192.168.1.1'){set({state:'changed',version:''});return}
-      const data=await bridge!.nativePromise('LocalNetwork','verifyHome',{phone:info.phone,gateway:info.gateway,networkId:info.networkId,language:ar?'ar':'en'}) as {state:string;version?:string};
+      const data=await bridge!.nativePromise('LocalNetwork','verifyHome',{profile:'vr600v3',phone:info.phone,gateway:info.gateway,networkId:info.networkId,language:ar?'ar':'en'}) as {state:string;version?:string};
       if(id===epoch.current)set({state:data.state,version:data.version||''});
     }catch{if(id===epoch.current)set({state:'unavailable',version:''})}
   }

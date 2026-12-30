@@ -1,3 +1,5 @@
+import {RouterPicker} from './components/RouterPicker';
+import {profile,type Provider} from './routerProfiles';
 import DirectCheck from './components/DirectCheck';
 import {androidNetwork} from './localNetwork';
 import {useEffect,useRef,useState} from 'react';
@@ -16,6 +18,9 @@ export default function LiveApp(){
   const ar=lang==='ar';
   const t=(key:TranslationKey,params?:Record<string,string|number>)=>translate(lang,key,params);
   const [dark,setDark]=useState(()=>matchMedia('(prefers-color-scheme: dark)').matches);
+  const [provider,setProvider]=useState<Provider>('other');
+  const [model,setModel]=useState('generic');
+  const vr=profile(model).access==='vr600v3';
   const [tab,select]=useState(0);
   const [toast,setToast]=useState<ToastItem|null>(null);
   const dirty=useRef(false);
@@ -52,21 +57,19 @@ export default function LiveApp(){
           dirty.current=false;select(i);
         }}><Icon size={19}/>{tabs[i]}</button>)}</nav>
       {tab===0&&<>
-        <section className="live-lead"><small>ARCHER VR600 · V3</small>
+        <section className="live-lead"><small dir="ltr">{profile(model).name||'SMART ROUTER'}</small>
           <h1>{ar?'متابعة شبكة البيت':'Home network'}</h1>
           <p>{ar?'راجع القراءات المحفوظة على الهاتف حتى بدون واي فاي.':'Review saved readings on this phone, even offline.'}</p>
           {androidNetwork() && <button className="mt-3 rounded-xl bg-white text-slate-900 font-bold px-4 py-3" onClick={openJournal}>
             {ar?'فتح الباقة والسجل':'Open plan and history'}
           </button>}
         </section>
-        <DirectCheck ar={ar}/>
-        <details>
-          <summary className="cursor-pointer py-3 font-bold">{ar?'تحديث البيانات عبر صفحة الراوتر':'Update using the router page'}</summary>
-          <LocalRouter t={t}/>
-        </details>
-        <small className="text-center">Smart Router · 7.1.2 Test</small>
+        <RouterPicker ar={ar} provider={provider} id={model} change={(p,id)=>{setProvider(p);setModel(id)}}/>
+        {vr&&<DirectCheck ar={ar}/>}
+        <LocalRouter key={provider+model} t={t} model={model}/>
+        <small className="text-center">Smart Router · 7.2 Test</small>
       </>}
-      {tab===1&&<><Compatibility t={t}/><LineComparison t={t}/></>}
+      {tab===1&&<>{vr&&<Compatibility t={t}/>}<LineComparison t={t}/></>}
       {tab===2&&<WifiTab status={null} supportsWifi={false} busy={false} t={t} onToggleWifi={()=>{}} onCopy={copy} onError={s=>tell(s,'err')}/>}
       {tab===3&&<VaultTab t={t} onDirty={v=>{dirty.current=v}} onToast={tell} onCopy={copy}
         onRequestResetConfirm={fn=>{if(window.confirm(t('vault_reset_body')))fn()}}/>}

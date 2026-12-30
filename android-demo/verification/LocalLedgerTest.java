@@ -28,6 +28,22 @@ public class LocalLedgerTest {
         assertEquals(0L,request.body().contentLength());
     }
 
+    @Test public void modemStatusIsBoundedAndContainsOnlyCounters() throws Exception {
+        com.getcapacitor.JSObject out=new com.getcapacitor.JSObject();
+        assertTrue(HiLink.allowed("192.168.8.1"));
+        assertFalse(HiLink.allowed("example.org"));
+        assertEquals("ok",HiLink.parse("<response><CurrentWifiUser>0</CurrentWifiUser><SignalIcon>4</SignalIcon><Serial>private</Serial></response>",false,out));
+        assertEquals(0,out.getInt("wifi"));
+        assertEquals(4,out.getInt("signal"));
+        assertEquals(2,out.length());
+        assertEquals("ok",HiLink.parse("<response><CurrentDownloadRate>123456</CurrentDownloadRate></response>",true,out));
+        assertEquals(123456,out.getInt("down"));
+        assertFalse(out.has("up"));
+        assertEquals("restricted",HiLink.parse("<error><code>100003</code></error>",false,out));
+        assertEquals("unsupported",HiLink.parse("<html>login</html>",false,out));
+        assertEquals("unsupported",HiLink.parse("<!DOCTYPE xml><response/>",false,out));
+    }
+
     @Test public void liveHomeIsRendered() throws Exception {
         android.app.Instrumentation runner=InstrumentationRegistry.getInstrumentation();
         Context context=runner.getTargetContext();
@@ -38,7 +54,7 @@ public class LocalLedgerTest {
         try {
             for(int i=0;i<40;i++){
                 runner.runOnMainSync(()->activity.getBridge().getWebView().evaluateJavascript(
-                    "JSON.stringify([document.readyState,document.body.innerText.includes('VR600'),document.querySelectorAll('button').length])",
+                    "JSON.stringify([document.readyState,document.querySelectorAll('select').length>=2 && document.body.textContent.includes('H188A') && document.body.textContent.includes('DG8045'),document.querySelectorAll('button').length])",
                     state::set));
                 Thread.sleep(500);
                 if(state.get()!=null && state.get().contains("true"))return;
@@ -49,7 +65,7 @@ public class LocalLedgerTest {
 
     @Test public void ledgerRoundTripAndIdentity() throws Exception {
         Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
-        assertTrue(context.getPackageName().endsWith(".direct712"));
+        assertTrue(context.getPackageName().endsWith(".egypt72"));
         LocalLedger first=new LocalLedger(context);
         assertEquals("",first.transfer("load",""));
         String raw="{\"addresses\":[\"02AA00000001\",\"02AA00000002\"],\"devices\":[[],[]]}";
