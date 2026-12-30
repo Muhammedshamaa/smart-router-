@@ -14,6 +14,7 @@ final class VrTransport implements VrSession.Transport {
     private final OkHttpClient client;
     private final BooleanSupplier current;
     private String session;
+    int httpError;
     private volatile boolean closed;
     VrTransport(Network wifi, BooleanSupplier current) {
         this.current=current;
@@ -37,7 +38,7 @@ final class VrTransport implements VrSession.Transport {
         Call call=client.newCall(b.build());
         if(closed || !current.getAsBoolean())throw new IOException();
         try(Response response=call.execute()){
-            if(response.code()!=200 || response.body()==null)throw new IOException();
+            if(response.code()!=200 || response.body()==null){httpError=response.code();throw new IOException();}
             for(Cookie c:Cookie.parseAll(response.request().url(),response.headers()))
                 if("JSESSIONID".equals(c.name()) && !c.secure() && c.value().matches("[A-Za-z0-9._-]{1,160}"))
                     session="JSESSIONID="+c.value();

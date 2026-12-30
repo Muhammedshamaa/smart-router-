@@ -84,11 +84,41 @@ public class LocalNetworkPlugin extends Plugin {
     @PluginMethod
     public void verifyHome(PluginCall call){
         if(!checking.compareAndSet(false,true)){call.reject("Busy");return;}
-        getActivity().runOnUiThread(()->{
+        new Thread(()->{
             Snapshot home=snapshot();
             if(paused || Build.VERSION.SDK_INT<28 || !home.matches(call) || !"192.168.1.1".equals(home.gateway.getHostAddress())){
                 replyDirect(call,"changed",null);return;
             }
+            VrSession check=null;
+            try {
+                direct=new VrTransport(home.network,()->!paused && snapshot().matches(call));
+                check=new VrSession(direct);
+                check.prepare();
+                VrSession prepared=check;
+                getActivity().runOnUiThread(()->askOwner(call,prepared));
+            }catch(Exception failure){
+                String status=check==null?"unavailable":check.stage;
+                if("P01".equals(status)){
+                    if(direct.httpError!=0)status="HTTP-"+direct.httpError;
+                    else if(failure instanceof java.io.InterruptedIOException)status="timeout";
+                }
+                finishDirect(call,status,null);
+            }
+        },"CheckRouter").start();
+    }
+
+    private void finishDirect(PluginCall call,String status,String version){
+        if(direct!=null)direct.close();
+        direct=null;
+        if(paused || !snapshot().matches(call)){status="changed";version=null;}
+        replyDirect(call,status,version);
+    }
+
+    private void askOwner(PluginCall call,VrSession prepared){
+        if(paused || direct==null || !snapshot().matches(call) || getActivity().isFinishing()){
+            finishDirect(call,"changed",null);return;
+        }
+        try {
             boolean ar="ar".equals(call.getString("language"));
             android.widget.EditText input=new android.widget.EditText(getActivity());
             input.setHint(ar?"كلمة مرور إدارة الراوتر":"Router admin password");
@@ -97,38 +127,31 @@ public class LocalNetworkPlugin extends Plugin {
             input.setSaveEnabled(false);
             prompt=new android.app.AlertDialog.Builder(getActivity())
                 .setTitle("Archer VR600 · 192.168.1.1")
-                .setMessage(ar?"على واي فاي البيت الموثوق فقط. اتصال HTTP لا يؤكد هوية الراوتر. اقفل جلسات الإدارة الأول. محاولة واحدة لقراءة الإصدار بدون حفظ كلمة السر.":"Trusted home Wi-Fi only. HTTP cannot verify router identity. Close other admin sessions first. One firmware check. Password is not saved.")
+                .setMessage(ar?"نجح فحص التوافق. استخدم واي فاي البيت الموثوق فقط. اتصال HTTP لا يؤكد هوية الراوتر. اقفل جلسات الإدارة الأول. محاولة واحدة لقراءة الإصدار بدون حفظ كلمة السر.":"Compatibility check passed. Trusted home Wi-Fi only. HTTP cannot verify router identity. Close other admin sessions first. One firmware check. Password is not saved.")
                 .setView(input)
                 .setNegativeButton(android.R.string.cancel,(d,w)->d.cancel())
-                .setOnCancelListener(d->{input.setText("");replyDirect(call,"cancel",null);})
+                .setOnCancelListener(d->{input.setText("");finishDirect(call,"cancel",null);})
                 .setPositiveButton(ar?"قراءة الإصدار":"Read firmware",(d,w)->{
                     String secret=input.getText().toString();
                     input.setText("");
-                    if(secret.isEmpty() || secret.length()>128){replyDirect(call,"invalid",null);return;}
-                    new Thread(()->verifyOnce(call,home,secret),"HomeIdentity").start();
+                    if(secret.isEmpty() || secret.length()>128){finishDirect(call,"invalid",null);return;}
+                    new Thread(()->verifyOnce(call,prepared,secret),"HomeIdentity").start();
                 }).create();
             prompt.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
             prompt.show();
-        });
+        }catch(RuntimeException error){finishDirect(call,"unavailable",null);}
     }
 
-    private void verifyOnce(PluginCall call,Snapshot home,String secret){
+    private void verifyOnce(PluginCall call,VrSession check,String secret){
         String status="changed", version=null;
-        VrSession check=null;
         try {
             if(paused || !snapshot().matches(call))return;
-            VrTransport transport=new VrTransport(home.network,()->!paused && snapshot().matches(call));
-            direct=transport;
-            check=new VrSession(transport);
             version=check.verify(secret);
             status=check.logoutConfirmed?"verified":"cleanup";
         }catch(Exception ignored){
-            status=check==null?"unavailable":check.stage;
+            status=check.stage;
         }finally{
-            if(direct!=null)direct.close();
-            direct=null;
-            if(paused || !snapshot().matches(call)){status="changed";version=null;}
-            replyDirect(call,status,version);
+            finishDirect(call,status,version);
         }
     }
 

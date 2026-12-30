@@ -64,7 +64,7 @@ export default function LiveApp(){
           <summary className="cursor-pointer py-3 font-bold">{ar?'تحديث البيانات عبر صفحة الراوتر':'Update using the router page'}</summary>
           <LocalRouter t={t}/>
         </details>
-        <small className="text-center">Smart Router · 7.1 Test</small>
+        <small className="text-center">Smart Router · 7.1.1 Test</small>
       </>}
       {tab===1&&<><Compatibility t={t}/><LineComparison t={t}/></>}
       {tab===2&&<WifiTab status={null} supportsWifi={false} busy={false} t={t} onToggleWifi={()=>{}} onCopy={copy} onError={s=>tell(s,'err')}/>}

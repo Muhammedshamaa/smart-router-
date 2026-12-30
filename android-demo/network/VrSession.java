@@ -45,20 +45,50 @@ final class VrSession {
         return out.toString();
     }
 
-    private void prepare() throws Exception {
-        String home=http.request("/",null,null);
-        if (!home.matches("(?is).*\\bArcher\\s+VR600\\b.*")) throw new IOException();
-        stage="protocol";
-        String params=http.request("/cgi/getGDPRParm","",null);
-        if (!"0".equals(code(params))) throw new IOException();
-        String n=capture(params,"\\bnn\\s*=\\s*\"([a-fA-F0-9]{128})\"");
-        String e=capture(params,"\\bee\\s*=\\s*\"(0*10001)\"");
-        sequence=Long.parseLong(capture(params,"\\bseq\\s*=\\s*\"([0-9]{1,12})\""));
-        publicKey=KeyFactory.getInstance("RSA").generatePublic(new RSAPublicKeySpec(new BigInteger(n,16),new BigInteger(e,16)));
-        key=digits();
-        iv=digits();
+    private int blockBytes;
+
+    // Accept firmware differences in JS assignment formatting without evaluating scripts.
+    private static String parameter(String params,String name,String format) throws IOException {
+        Matcher m=Pattern.compile("(?:^|[;\\r\\n])\\s*(?:var\\s+)?"+name+
+            "\\s*=\\s*([\"']?)("+format+")\\1[ \\t]*(?=;|\\r|\\n|$)").matcher(params);
+        if(!m.find())throw new IOException();
+        String value=m.group(2);
+        if(m.find())throw new IOException();
+        return value;
     }
 
+    void prepare() throws Exception {
+        if(publicKey!=null || !"identity".equals(stage))throw new IOException();
+        String home=http.request("/",null,null);
+        if (!Pattern.compile("\\bArcher\\s+VR600\\b",Pattern.CASE_INSENSITIVE).matcher(home).find()) throw new IOException();
+        stage="P01";
+        String params=http.request("/cgi/getGDPRParm","",null);
+        stage="P02";
+        if(params.isEmpty() || params.trim().startsWith("<") || params.length()>16384)throw new IOException();
+        stage="P03";
+        if(!"0".equals(parameter(params,"\\$\\.ret","[0-9]{1,8}"))){
+            stage="P04";
+            throw new IOException();
+        }
+        stage="P05";
+        String n=parameter(params,"nn","[a-fA-F0-9]{1,514}");
+        if(n.startsWith("00"))n=n.substring(2);
+        stage="P06";
+        if(n.length()!=128 && n.length()!=256 && n.length()!=512)throw new IOException();
+        blockBytes=n.length()/2;
+        BigInteger modulus=new BigInteger(n,16);
+        if(modulus.bitLength()!=blockBytes*8 || !modulus.testBit(0))throw new IOException();
+        stage="P07";
+        String e=parameter(params,"ee","0{0,3}10001");
+        stage="P08";
+        sequence=Long.parseLong(parameter(params,"seq","[0-9]{1,12}"));
+        stage="P09";
+        publicKey=KeyFactory.getInstance("RSA").generatePublic(new RSAPublicKeySpec(modulus,new BigInteger(e,16)));
+        Cipher.getInstance("RSA/ECB/NoPadding").init(Cipher.ENCRYPT_MODE,publicKey);
+        key=digits();
+        iv=digits();
+        stage="ready";
+    }
     private static String code(String text) throws IOException {
         return capture(text,"\\$\\.ret\\s*=\\s*(\\d{1,8})\\s*;");
     }
@@ -74,8 +104,8 @@ final class VrSession {
         Cipher rsa=Cipher.getInstance("RSA/ECB/NoPadding");
         rsa.init(Cipher.ENCRYPT_MODE,publicKey);
         StringBuilder body=new StringBuilder("sign=");
-        for(int offset=0;offset<header.length;offset+=64)
-            body.append(hex(rsa.doFinal(Arrays.copyOfRange(header,offset,offset+64))));
+        for(int offset=0;offset<header.length;offset+=blockBytes)
+            body.append(hex(rsa.doFinal(Arrays.copyOfRange(header,offset,offset+blockBytes))));
         body.append("\r\ndata=").append(data).append("\r\n");
         String reply=http.request("/cgi_gdpr",body.toString(),token);
         aes.init(Cipher.DECRYPT_MODE,secret,vector);
@@ -84,10 +114,9 @@ final class VrSession {
 
     private static final String STACK="#0,0,0,0,0,0#0,0,0,0,0,0]0,";
     String verify(String password) throws Exception {
-        if(password==null || password.isEmpty() || password.length()>128 || key!=null)throw new IOException();
-        prepare();
-        digest=hex(MessageDigest.getInstance("MD5").digest(("admin"+password).getBytes(UTF_8)));
+        if(password==null || password.isEmpty() || password.length()>128 || !"ready".equals(stage))throw new IOException();
         stage="login";
+        digest=hex(MessageDigest.getInstance("MD5").digest(("admin"+password).getBytes(UTF_8)));
         String encoded=Base64.getEncoder().encodeToString(password.getBytes(UTF_8));
         String reply=exchange("8\r\n[/cgi/login"+STACK+"2\r\nUserName=admin\r\nPasswd="+encoded+"\r\n",true);
         String result=code(reply);

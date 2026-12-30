@@ -23,7 +23,7 @@ public class VrSessionTest {
             assert calls.incrementAndGet()==1 && path.equals("/") && data==null;
             return "Other gateway";
         });
-        try{wrong.verify("test-only");throw new AssertionError();}catch(IOException expected){}
+        try{wrong.prepare();throw new AssertionError();}catch(IOException expected){}
         assert calls.get()==1 && wrong.stage.equals("identity");
         KeyPairGenerator gen=KeyPairGenerator.getInstance("RSA");
         gen.initialize(512);
@@ -42,7 +42,29 @@ public class VrSessionTest {
                 default:throw new AssertionError("Unexpected retry");
             }
         });
+        stop.prepare();
         try{stop.verify("test-only");throw new AssertionError();}catch(IOException expected){}
         assert calls.get()==3 && stop.stage.equals("login");
+        for(int bits:new int[]{512,1024,2048}){
+            gen.initialize(bits);
+            String n=((RSAPublicKey)gen.generateKeyPair().getPublic()).getModulus().toString(16);
+            String params="var nn = '00"+n+"';\nvar ee='010001';\r\nvar seq=700; $.ret = 0";
+            AtomicInteger count=new AtomicInteger();
+            VrSession check=new VrSession((path,data,token)->{
+                count.incrementAndGet();
+                if(path.equals("/"))return "Archer VR600";
+                assert path.equals("/cgi/getGDPRParm");
+                return params;
+            });
+            check.prepare();
+            assert "ready".equals(check.stage) && count.get()==2;
+            for(String bad:new String[]{"", "<html>",params.replace("0"+"0"+n,"ABC"),params+";var seq=701;",
+                    params.replace("ret = 0","ret = 1"),params.replace("seq=700","seq=xyz"),params.replace("010001","abc")}){
+                VrSession error=new VrSession((path,data,token)->path.equals("/")?"Archer VR600":bad);
+                try{error.prepare();throw new AssertionError();}catch(IOException expected){}
+                assert error.stage.startsWith("P");
+                try{error.verify("test-only");throw new AssertionError();}catch(IOException expected){}
+            }
+        }
     }
 }

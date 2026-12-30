@@ -6,7 +6,17 @@ const messages:Record<string,[string,string]>={
   busy:['جارٍ فحص الاتصال…','Checking connection…'],
   changed:['اتصل بواي فاي البيت على البوابة 192.168.1.1 ثم أعد الفحص.','Connect to home Wi-Fi at 192.168.1.1 then retry.'],
   identity:['تعذر التعرف على VR600. لم تُرسل كلمة السر.','VR600 not identified. Password not sent.'],
-  protocol:['تعذر تجهيز الاتصال المباشر. لم تُرسل كلمة السر.','Protocol unavailable. Password not sent.'],
+  cancel:['تم إلغاء تسجيل الدخول.','Sign-in cancelled.'],
+  timeout:['انتهت مهلة فحص التوافق.','Compatibility check timed out.'],
+  P01:['تعذّر استلام بيانات التجهيز.','Setup request failed.'],
+  P02:['رد الراوتر فارغ أو غير متوقع.','Empty or unexpected response.'],
+  P03:['تعذرت قراءة نتيجة الفحص.','Missing setup result.'],
+  P04:['الراوتر رفض طلب التجهيز.','Setup request declined.'],
+  P05:['لم يظهر المفتاح العام بالصيغة المتوقعة.','Public key not recognized.'],
+  P06:['صيغة المفتاح أو طوله غير مدعوم.','Key format or length unsupported.'],
+  P07:['معامل المفتاح غير متوافق.','Public exponent not supported.'],
+  P08:['تعذرت قراءة رقم التسلسل.','Sequence not recognized.'],
+  P09:['تعذر تجهيز الاتصال على الهاتف.','Phone could not initialize the session.'],
   invalid:['راجع طول كلمة المرور.','Check password length.'],
   rejected:['رفض الراوتر بيانات الدخول. راجعها قبل المحاولة مجددًا.','Login rejected. Check your credentials before retrying.'],
   login:['لم يتأكد تسجيل الدخول. لا تكرر المحاولة الآن.','Login unconfirmed. Avoid repeated attempts.'],
@@ -37,12 +47,15 @@ export default function DirectCheck({ar}:{ar:boolean}){
       if(id===epoch.current)set({state:data.state,version:data.version||''});
     }catch{if(id===epoch.current)set({state:'unavailable',version:''})}
   }
+  const diagnostic=/^(P0[1-9]|HTTP-[0-9]{3}|timeout)$/.test(result.state);
+  const label=messages[result.state]?.[ar?0:1]||(ar?'الراوتر لم يقبل طلب الفحص.':'Unexpected HTTP status.');
   return <NeoCard bg={COLORS.WHITE} padding="p-4">
     <h2 className="font-bold">{ar?'الاتصال المباشر · تجريبي':'Direct connection · Test'}</h2>
-    <p className="my-3 text-sm">{ar?'قراءة موديل الراوتر وإصداره مرة واحدة من غير فتح صفحة الإدارة.':'Read the model and firmware once without opening the admin page.'}</p>
+    <p className="my-3 text-sm">{ar?'هنفحص التوافق الأول. لو نجح، هتظهر نافذة كلمة مرور الإدارة لقراءة الإصدار.':'Compatibility is checked before asking for the admin password to read firmware.'}</p>
     <NeoButton fullWidth bg={COLORS.MINT} disabled={result.state==='busy'} onClick={verify}>{ar?'اختبر الاتصال المباشر':'Test direct connection'}</NeoButton>
-    {messages[result.state]&&<div role="status" className="mt-3 text-sm">
-      <p>{messages[result.state][ar?0:1]}</p>
+    {result.state&&<div role="status" className="mt-3 text-sm">
+      <p>{label}</p>
+      {diagnostic&&<p className="font-bold"><bdi dir="ltr">{result.state}</bdi> · {ar?'لم تُرسل كلمة مرور.':'No password sent.'}</p>}
       {result.version&&<bdi dir="ltr">Archer VR600 V3 · {result.version}</bdi>}
     </div>}
   </NeoCard>
