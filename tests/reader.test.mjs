@@ -33,9 +33,15 @@ test('keeps separate duplicate devices and drops direction overrides',()=>{
   assert.equal(r.devices.length,2);
   assert.deepEqual(r.devices[0],r.devices[1]);
 });
-test('requires both logout and advanced controls to detect an admin landing page',()=>{
+test('advanced alone does not identify an admin landing page',()=>{
   for(const names of [['Advanced'],['Log Out','Advanced']]){
     const document={querySelectorAll:q=>q.startsWith('a,')?names.map(innerText=>({innerText,getClientRects:()=>[1]})):[]};
     assert.equal(vm.runInNewContext(script,{document}).signedIn,names.length===2);
+  }
+});
+test('recognizes admin tabs with no logout text and logout icons',()=>{
+  for(const names of [['Basic',' ADVANCED '],['Quick Setup','Advanced'],['Advanced',{title:'Log Out'}]]){
+    const document={querySelectorAll:q=>q.startsWith('a,')?names.map(n=>({innerText:typeof n==='string'?n:'',title:n.title,getClientRects:()=>[1]})):[]};
+    assert.equal(vm.runInNewContext(script,{document}).signedIn,true);
   }
 });

@@ -23,3 +23,28 @@ for(const lang of ['ar','en']){
   const result=execFileSync('google-chrome',['--headless','--disable-gpu','--no-sandbox','--window-size=360,800','--dump-dom','file://'+file],{encoding:'utf8',timeout:30000});
   assert.ok(result.includes('<title>dashboard-pass</title>'),lang);
 }
+
+// Regression: manual dashboard opens before automatic recognition. No logout link.
+const observe=readFileSync('android-demo/network/reader.js','utf8');
+const navigate=readFileSync('android-demo/network/navigate.js','utf8');
+const html=`<!doctype html><meta charset="utf-8">
+<div id="tabs"><span>Basic</span><span id="advanced">Advanced</span></div>
+<nav id="menu" hidden><a href="javascript:void(0);" id="tools">System Tools</a>
+<a href="#" id="traffic" hidden><span>Traffic Monitor</span></a></nav>
+<button id="save">Save</button>
+<script>
+const byId=id=>document.getElementById(id);
+const clicks=[];
+byId('advanced').onclick=()=>{clicks.push('A');byId('menu').hidden=false};
+byId('tools').onclick=()=>{clicks.push('S');byId('traffic').hidden=false};
+byId('traffic').onclick=()=>clicks.push('T');
+byId('save').onclick=()=>clicks.push('wrong');
+const state=${observe};
+const go=${navigate};
+go('traffic');go('traffic','|Advanced');go('traffic','|Advanced|System Tools');
+if(state.signedIn && clicks.join('')==='AST')document.title='shortcut-pass';
+</script>`;
+const testPage=join(tmpdir(),'router-navigation.html');
+writeFileSync(testPage,html);
+const navResult=execFileSync('google-chrome',['--headless','--disable-gpu','--no-sandbox','--dump-dom','file://'+testPage],{encoding:'utf8',timeout:30000});
+assert.ok(navResult.includes('<title>shortcut-pass</title>'),'Menu without logout text');

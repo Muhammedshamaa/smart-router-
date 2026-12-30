@@ -2,8 +2,16 @@
 (() => {
   const rows = [];
   let login = false;
+  const menu = new Set();
   function collect(doc, depth) {
     if (Array.from(doc.querySelectorAll('input[type=password]')).some(c => c.getClientRects().length)) login = true;
+    for (const node of doc.querySelectorAll('a,button,[role=tab],[role=menuitem],li,span,div,td,[title],[aria-label]')) {
+      if (!node.getClientRects().length || node.childElementCount>5) continue;
+      for (const text of [node.innerText,node.title,node.getAttribute?.('aria-label'),node.id]) {
+        const label=(text||'').trim().toLowerCase().replace(/[\s_-]+/g,'');
+        if (/^(advanced|basic|quicksetup|networkmap|systemtools|trafficmonitor|logout|signout|logoutbtn|btnlogout)$/.test(label)) menu.add(label);
+      }
+    }
     for (const row of doc.querySelectorAll('tr')) {
       if (rows.length >= 1200) return;
       if (!row.getClientRects().length || row.querySelector('table,input,textarea,select')) continue;
@@ -35,8 +43,9 @@
     if (dsl && id >= 0 && !line.some(r => r[0] === id)
         && [up,down].every(v => /^-?\d{1,12}(?:\.\d{1,8})?$/.test(v))) line.push([id,up,down]);
   }
-  const menu = Array.from(document.querySelectorAll('a,[role=tab],[role=menuitem],button'))
-    .filter(n=>n.getClientRects().length).map(n=>n.innerText.trim());
-  const signedIn = menu.includes('Advanced') && menu.some(name=>/^(log ?out|sign out)$/i.test(name));
+  const logout=['logout','signout','logoutbtn','btnlogout'].some(k=>menu.has(k));
+  const signedIn = (menu.has('advanced') && (logout || menu.has('basic') || menu.has('quicksetup'))) ||
+    (logout && (menu.has('networkmap') || menu.has('systemtools'))) ||
+    (menu.has('basic') && menu.has('networkmap') && menu.has('quicksetup'));
   return {devices,line,signedIn};
 })()

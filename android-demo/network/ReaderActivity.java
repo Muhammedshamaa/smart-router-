@@ -66,11 +66,14 @@ public final class ReaderActivity extends Activity {
     }
 
     private void shortcut(String target, int token, int tries, String visited) {
-        if (closing || isFinishing() || navigation != token || !entered) return;
+        if (closing || isFinishing() || navigation != token) return;
         if (route() == null) { disconnect(); return; }
         if ((activeTable & ("traffic".equals(target) ? 1 : 2)) != 0) return;
         if (tries == 0) {
             if (dashboard.getVisibility() == View.VISIBLE) toggle.performClick();
+            String reason = visited.contains("done") ? "TABLE" : visited.contains("System Tools") ? "TOOLS" :
+                visited.contains("Advanced") ? "ADV" : "MENU";
+            status.setText((ar ? "افتح الجدول يدويًا · " : "Open table manually · ") + reason);
             Toast.makeText(this, ar ? "افتح الجدول يدويًا من قائمة Advanced" : "Open the table manually from Advanced", Toast.LENGTH_LONG).show();
             return;
         }
@@ -104,7 +107,7 @@ public final class ReaderActivity extends Activity {
             if (closing || isFinishing()) return;
             if (route() == null) { disconnect(); return; }
             page.removeCallbacks(this);
-            page.postDelayed(this, 5000);
+            page.postDelayed(this, entered ? 5000 : 1700);
             if (!ready || busy || page.getUrl() == null || !allowed(Uri.parse(page.getUrl()))) return;
             busy = true;
             int doc = generation;
@@ -154,7 +157,7 @@ public final class ReaderActivity extends Activity {
 
             if (diagnostic.contains(" · " + code) || diagnostic.length() > 32) return;
             diagnostic += " · " + code;
-            status.setText(ar ? "V5.5 · اضغط لتفاصيل تحميل الصفحة" : "V5.5 · Tap for page diagnostics");
+            status.setText(ar ? "V5.5.1 · اضغط لتفاصيل تحميل الصفحة" : "V5.5.1 · Tap for page diagnostics");
         });
     }
 
@@ -319,7 +322,7 @@ public final class ReaderActivity extends Activity {
             root.addView(actions);
             status = new TextView(this);
             status.setPadding(24, 0, 24, 0);
-            status.setText(ar ? "V5.5 · قراءة تلقائية للجدول المفتوح" : "V5.5 · Automatic table reading");
+            status.setText(ar ? "V5.5.1 · قراءة تلقائية للجدول المفتوح" : "V5.5.1 · Automatic table reading");
             status.setOnClickListener(v -> {
                 if (!diagnostic.isEmpty()) Toast.makeText(this, diagnostic, Toast.LENGTH_LONG).show();
             });
@@ -338,11 +341,8 @@ public final class ReaderActivity extends Activity {
                     String url = request.getUrl().toString();
                     if (request.isForMainFrame() && request.hasGesture() &&
                             ("router55://traffic".equals(url) || "router55://dsl".equals(url))) {
-                        if (!entered) {
-                            if (dashboard.getVisibility() == View.VISIBLE) toggle.performClick();
-                            return true;
-                        }
-                        shortcut(url.endsWith("traffic") ? "traffic" : "dsl", ++navigation, 7, "");
+                        Toast.makeText(ReaderActivity.this, ar ? "جارٍ فتح الجدول…" : "Opening table…", Toast.LENGTH_SHORT).show();
+                        shortcut(url.endsWith("traffic") ? "traffic" : "dsl", ++navigation, 9, "");
                     }
                     return true;
                 }
