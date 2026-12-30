@@ -71,6 +71,25 @@ public class LocalNetworkPlugin extends Plugin {
     private Snapshot snapshot() { return snapshot(manager()); }
 
     @PluginMethod
+    public void openJournal(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            try {
+                if (paused || Build.VERSION.SDK_INT < 28) {
+                    call.reject("Journal unavailable");
+                    return;
+                }
+                android.content.Intent intent = new android.content.Intent(getActivity(), ReaderActivity.class);
+                intent.putExtra("journalOnly", true);
+                intent.putExtra("arabic", "ar".equals(call.getString("language")));
+                getActivity().startActivity(intent);
+                call.resolve();
+            } catch (RuntimeException error) {
+                call.reject("Journal unavailable");
+            }
+        });
+    }
+
+    @PluginMethod
     public void openReader(PluginCall call) {
         getActivity().runOnUiThread(() -> {
             try {

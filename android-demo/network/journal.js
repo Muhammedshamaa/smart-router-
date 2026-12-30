@@ -1,5 +1,24 @@
 let book=emptyBook(),recording=false,tab='cycle',latestKeys=[],recent=[],messages=[],saveError=false;
 const journal=el('journal');
+let localOnly=false;
+function openLocalJournal(){
+  localOnly=true;
+  display();
+  const raw=prompt('load','');
+  if(raw!==null && raw!=='error'){
+    try{
+      const data=raw ? JSON.parse(raw) : emptyBook();
+      if(data.version!==1 || !data.days || !data.known || !data.aliases)throw Error();
+      book=data;
+      recording=true;
+      renderJournal();
+      return;
+    }catch{ /* Leave stored data untouched. */ }
+  }
+  journal.textContent='';
+  add(journal,'article',t('تعذرت قراءة السجل. لم يتم تغييره.','Unable to read history. No changes made.'));
+  action(journal,t('إعادة المحاولة','Try again'),openLocalJournal);
+}
 const labelsRange=ar?['اليوم','٧ أيام','الشهر','الدورة']:['Today','7 days','Month','Cycle'];
 const ranges=['today','week','month','cycle'];
 function size(n){
@@ -26,6 +45,7 @@ function clearSession(){
 function observe(rows,keys){
   latestKeys=Array.isArray(keys)?keys.map(k=>typeof k==='string'&&/^[a-zA-Z0-9_-]{22}$/.test(k)?k:''):[];
   const events=account(book,rows.map((row,i)=>[latestKeys[i],Math.round(amount(row[4]))]),new Date());
+  if(latestKeys.some(Boolean))book.lastRead=Date.now();
   recent=[...new Set([...recent,...events.fresh])].slice(-100);
   if(events.fresh.length)announce(t('أجهزة ظهرت لأول مرة · ','First seen · ')+events.fresh.length);
   if(events.threshold)announce(t('وصل الاستهلاك المقدّر إلى ','Estimated usage reached ')+events.threshold+'%');
@@ -82,13 +102,20 @@ function configure(){
   let cap,day;
   modal(t('إعداد الباقة','Set plan'),box=>{
     cap=field(box,t('حجم الباقة بالجيجابايت','Plan size in GB'),book.plan||'','number');
-    day=field(box,t('يوم التجديد من ١ إلى ٣١','Renewal day 1–31'),book.renew,'number');
+    day=add(add(box,'label',t('يوم التجديد الشهري','Monthly renewal day')),'select');
+    for(let i=1;i<=31;i++)add(day,'option',String(i)).value=String(i);
+    day.value=String(book.renew);
     add(box,'small',t('التنبيه عند ٥٠٪ و٨٠٪ و٩٠٪ أثناء القراءة.','Alerts at 50%, 80% and 90% while reading.'));
   },()=>{
     const limit=Number(cap.value),renewal=Number(day.value);
     if(!(limit>0&&limit<=100000&&Number.isInteger(renewal)&&renewal>=1&&renewal<=31))return t('راجع الحجم واليوم','Check size and renewal day');
+    const previous={plan:book.plan,renew:book.renew,warned:book.warned};
     if(book.plan!==limit||book.renew!==renewal)book.warned=0;
     book.plan=limit;book.renew=renewal;record();
+    if(recording && saveError){
+      Object.assign(book,previous);
+      return t('تعذر حفظ الباقة. حاول مرة أخرى.','Could not save plan. Try again.');
+    }
   });
 }
 function renderJournal(){
@@ -98,7 +125,10 @@ function renderJournal(){
   const start={today,week:dateKey(week),month:today.slice(0,8)+'01',cycle}[tab];
   const summary=add(journal,'article',undefined,'hero');
   add(summary,'h2',recording?t('سجل المنزل مفعّل','Home journal on'):t('سجل مؤقت','Session only'));
-  if(!recording)action(summary,t('فتح أو تفعيل سجل المنزل','Open or enable home journal'),enable);
+  if(localOnly){
+    add(summary,'p',book.lastRead?t('آخر قراءة · ','Last reading · ')+new Date(book.lastRead).toLocaleString(ar?'ar-EG':'en-GB'):
+      t('وقت آخر قراءة غير متاح','Last reading time unavailable'));
+  }else if(!recording)action(summary,t('فتح أو تفعيل سجل المنزل','Open or enable home journal'),enable);
   else action(summary,t('إغلاق السجل','Close journal'),()=>{clearSession();snapshots=[null,null];trend=[];times=[];active=[false,false];display()});
   add(summary,'p',t('أول قراءة نقطة بداية. تُحسب الفروق يوم رصدها، وقد تختلف عن فاتورة الشركة.','First reading sets the baseline. Deltas count on observation day and may differ from your bill.'),'muted');
   const bar=add(journal,'div',undefined,'range');
@@ -106,10 +136,12 @@ function renderJournal(){
   const data=totals(book,start,today);
   const box=add(journal,'article');
   add(box,'small',start+' → '+today).dir='ltr';
-  add(box,'b',size(data.total),'big');
+  if(localOnly && !book.seen){
+    add(box,'p',t('لا توجد قراءات محفوظة بعد.','No saved readings yet.'));
+  }else add(box,'b',size(data.total),'big');
   if(tab==='cycle'&&book.plan){
     const limit=book.plan*1e9;
-    add(box,'p',t('المتبقي المقدّر · ','Estimated remaining · ')+size(Math.max(0,limit-data.total)));
+    if(!localOnly || book.seen)add(box,'p',t('المتبقي المقدّر · ','Estimated remaining · ')+size(Math.max(0,limit-data.total)));
     add(add(box,'div',undefined,'track'),'div',undefined,'fill').style.width=Math.min(100,data.total*100/limit)+'%';
     add(box,'small',book.plan+' GB · '+t('يوم التجديد ','Renewal day ')+book.renew);
   }
@@ -129,6 +161,7 @@ function renderJournal(){
     }
   }
   add(box,'small',t('مرات انخفاض العدادات · ','Counter drops · ')+book.resets);
+  if(localOnly)return;
   action(journal,t('مسح سجل المنزل من الهاتف','Erase home journal'),()=>modal(t('مسح دائم؟','Erase permanently?'),b=>{
     add(b,'p',t('سيتم حذف السجل والأسماء والباقة حتى لو كان السجل مغلقًا.','Deletes saved history, aliases and plan even if closed.'));
   },()=>{

@@ -65,3 +65,35 @@ test('DSL units, SNR meter and shortcut availability follow table state',()=>{
   assert.equal(nodes.jump.href,'router55://traffic');
   assert.equal(nodes.jump.hidden,false);
 });
+test('local journal restores saved totals without a router, sampling or writes',()=>{
+  const {run,nodes}=setup();
+  run(`const saved=emptyBook();saved.plan=300;saved.renew=25;saved.seen=true;
+    saved.days[dateKey(new Date())]={device:43701000};
+    globalThis.prompt=op=>{if(op!=='load')throw Error(op);return JSON.stringify(saved)};
+    openLocalJournal()`);
+  assert.equal(nodes.live.hidden,true);
+  assert.equal(nodes.sections.hidden,true);
+  assert.match(nodes.journal.textContent,/43\.701 MB/);
+  assert.match(nodes.journal.textContent,/300 GB/);
+  assert.match(nodes.journal.textContent,/25/);
+  assert.doesNotMatch(nodes.journal.textContent,/مسح سجل/);
+});
+test('offline errors never display a false zero or overwrite saved history',()=>{
+  for(const input of ['error',null,'bad json']){
+    const {run,nodes}=setup();
+    run(`globalThis.prompt=op=>{if(op!=='load')throw Error(op);return ${JSON.stringify(input)}};openLocalJournal()`);
+    assert.match(nodes.journal.textContent,/تعذرت/);
+    assert.doesNotMatch(nodes.journal.textContent,/0 B|إعداد الباقة/);
+  }
+});
+test('empty offline journal does not claim zero usage, saves a single renewal day',()=>{
+  const {run,nodes}=setup();
+  run("let stored='';globalThis.prompt=(op,value)=>op==='load'?stored:(stored=value,'ok');openLocalJournal()");
+  assert.doesNotMatch(nodes.journal.textContent,/0 B/);
+  run("configure();const card=el('modal').children[0];card.children[1].children[0].value='300';const day=card.children[2].children[0]");
+  assert.equal(run('day.children.length'),31);
+  run("day.value='25';card.children.at(-1).children[1].onclick();openLocalJournal()");
+  assert.equal(run('book.plan'),300);
+  assert.equal(run('book.renew'),25);
+  assert.doesNotMatch(nodes.journal.textContent,/المتبقي/);
+});

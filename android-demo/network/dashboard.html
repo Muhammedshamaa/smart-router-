@@ -38,7 +38,7 @@ article{background:#ffffffdc;box-shadow:0 6px 18px #284f7410;border:1px solid #f
 .device svg{background:#d5f6ed;border-radius:11px;width:34px;height:34px;padding:6px}
 #alerts,.error{background:#fff0ce;color:#78440a;border-radius:12px;white-space:normal;padding:8px 12px;width:100%}
 .error:empty{display:none}#modal{position:fixed;inset:0;background:#03182caa;z-index:5;display:grid;place-items:center;overflow:auto;padding:15px}
-#modal article{background:white;width:min(100%,420px)}label,input{display:block;width:100%;margin:8px 0}input{font:inherit;padding:11px;border-radius:12px;border:1px solid #7493a7}
+#modal article{background:white;width:min(100%,420px)}label,input,select{display:block;width:100%;margin:8px 0}input,select{font:inherit;padding:11px;border-radius:12px;border:1px solid #7493a7}
 #journal .row{padding:7px 0;border-bottom:1px solid #758ca12b;flex-wrap:wrap}#journal h2{margin:10px 0}#journal b{overflow-wrap:anywhere}
 .dark body{background:#091929;color:#e8f4ff;color-scheme:dark}.dark article,.dark #modal article{background:#142e42;border-color:#28465b}
 .dark nav{background:#183447}.dark nav button,.dark small,.dark .muted,.dark .axis{color:#c5d8e7}
@@ -47,7 +47,7 @@ article{background:#ffffffdc;box-shadow:0 6px 18px #284f7410;border:1px solid #f
 .dark svg{background:none}.dark .track{background:#34516a}
 </style></head><body><main>
 <header><div class="row"><h1 id="title"></h1><button id="theme" aria-label="Dark / Light">◐</button><svg viewBox="0 0 24 24" fill="none" stroke="#99f5d9" stroke-width="2"><path d="M2 7 Q12 -1 22 7 M5 11 Q12 5 19 11 M8 15 Q12 11 16 15"/><circle cx="12" cy="19" r="1"/></svg></div><p id="notice"></p></header>
-<div class="row"><button id="homeBtn" class="action"></button><button id="historyBtn" class="action"></button></div>
+<div class="row" id="sections"><button id="homeBtn" class="action"></button><button id="historyBtn" class="action"></button></div>
 <button id="alerts" hidden aria-live="polite"></button><p id="storageWarning" hidden class="error"></p>
 <section id="journal" hidden></section><div id="modal" role="dialog" aria-modal="true" hidden></div>
 <section id="live"><nav><button id="traffic"></button><button id="dsl"></button></nav>
@@ -148,6 +148,14 @@ function chart(parent){
 }
 // EXTENSIONS
 function display(){
+  if(localOnly){
+    el('live').hidden=true;
+    el('sections').hidden=true;
+    el('title').textContent=t('الباقة والسجل','Plan and history');
+    el('notice').textContent=t('بيانات محفوظة على الهاتف · لا يوجد تحديث مباشر','Saved on this phone · No live updates');
+    journal.hidden=false;
+    return;
+  }
   const snap=snapshots[selected], live=active[selected];
   el('title').textContent=t('متابعة الراوتر','Router dashboard');
   el('traffic').textContent=t('الأجهزة','Devices')+(snapshots[0]?' · '+snapshots[0].rows.length:'');

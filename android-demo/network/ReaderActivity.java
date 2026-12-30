@@ -338,21 +338,27 @@ public final class ReaderActivity extends Activity {
         ar = getIntent().getBooleanExtra("arabic", true);
         manager = getSystemService(ConnectivityManager.class);
         try {
-            LocalNetworkPlugin.Snapshot current = route();
-            if (current == null || !manager.bindProcessToNetwork(current.network)) { finish(); return; }
-            manager.registerDefaultNetworkCallback(observer);
-            listening = true;
             if (!configured) {
                 WebView.setDataDirectorySuffix("router");
                 configured = true;
             }
             WebView.setWebContentsDebuggingEnabled(false);
             ledger = new LocalLedger(this);
+            String html = asset("dashboard.html").replace("<html>", ar ? "<html lang='ar'>" : "<html lang='en'>");
+            if (getIntent().getBooleanExtra("journalOnly", false)) {
+                createDashboard(true);
+                setContentView(dashboard);
+                loadDashboard(html);
+                return;
+            }
+            LocalNetworkPlugin.Snapshot current = route();
+            if (current == null || !manager.bindProcessToNetwork(current.network)) { finish(); return; }
+            manager.registerDefaultNetworkCallback(observer);
+            listening = true;
             String parser = asset("reader.js");
             reader = "((sessionOnly) => (" + parser + "))(false)";
             loginProbe = "((sessionOnly) => (" + parser + "))(true)";
             navigate = asset("navigate.js").trim();
-            String html = asset("dashboard.html").replace("<html>", ar ? "<html lang='ar'>" : "<html lang='en'>");
             page = new WebView(this);
             page.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
             page.setSaveEnabled(false);
@@ -435,53 +441,12 @@ public final class ReaderActivity extends Activity {
             root.addView(status);
             FrameLayout panes = new FrameLayout(this);
             panes.addView(page);
-            dashboard = new WebView(this);
-            dashboard.setSaveEnabled(false);
-            WebSettings local = dashboard.getSettings();
-            local.setBlockNetworkLoads(true);
-            local.setAllowFileAccess(false);
-            local.setAllowContentAccess(false);
-            local.setJavaScriptEnabled(true);
-            // This isolated, network-disabled view loads packaged HTML only.
-            // No persistence handler is registered on the router WebView.
-            dashboard.setWebChromeClient(new WebChromeClient() {
-                @Override public boolean onJsPrompt(WebView view, String url, String operation, String payload, JsPromptResult result) {
-                    if (view != dashboard || closing || !ready || route()==null ||
-                            !("save".equals(operation) || "load".equals(operation) || "clear".equals(operation))) {
-                        result.cancel();
-                    } else result.confirm(ledger.transfer(operation,payload));
-                    return true;
-                }
-            });
-            dashboard.setWebViewClient(new WebViewClient() {
-                @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                    String url = request.getUrl().toString();
-                    if(request.isForMainFrame() && request.hasGesture() && entered &&
-                            ("router55://access".equals(url) || "router55://priority".equals(url))) {
-                        manage(url.endsWith("access") ? "access" : "priority");
-                        return true;
-                    }
-                    if (request.isForMainFrame() && request.hasGesture() &&
-                            ("router55://traffic".equals(url) || "router55://dsl".equals(url))) {
-                        Toast.makeText(ReaderActivity.this, ar ? "جارٍ فتح الجدول…" : "Opening table…", Toast.LENGTH_SHORT).show();
-                        shortcut(url.endsWith("traffic") ? "traffic" : "dsl", ++navigation, 9, "");
-                    }
-                    return true;
-                }
-                @Override public void onPageFinished(WebView view, String url) {
-                    if (!closing) {
-                        ready = true;
-                        page.removeCallbacks(sample);
-                        page.post(sample);
-                    }
-                }
-            });
+            createDashboard(false);
             dashboard.setVisibility(View.GONE);
             panes.addView(dashboard);
             root.addView(panes,new LinearLayout.LayoutParams(-1,0,1));
             setContentView(root);
-            dashboard.loadData(Base64.encodeToString(html.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP),
-                    "text/html", "base64");
+            loadDashboard(html);
             CookieManager.getInstance().removeAllCookies(done -> {
                 if (!closing && route() != null) page.loadUrl(ROOT);
                 else finish();
@@ -490,6 +455,60 @@ public final class ReaderActivity extends Activity {
             Toast.makeText(this, ar ? "تعذر فتح لوحة المتابعة" : "Dashboard unavailable", Toast.LENGTH_LONG).show();
             finish();
         }
+    }
+
+    private void createDashboard(boolean journalOnly) {
+        dashboard = new WebView(this);
+        dashboard.setSaveEnabled(false);
+        WebSettings local = dashboard.getSettings();
+        local.setBlockNetworkLoads(true);
+        local.setAllowFileAccess(false);
+        local.setAllowContentAccess(false);
+        local.setJavaScriptEnabled(true);
+        // This isolated, network-disabled view loads packaged HTML only.
+        // No persistence handler is registered on the router WebView.
+        dashboard.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onJsPrompt(WebView view, String url, String operation, String payload, JsPromptResult result) {
+                if (view != dashboard || closing || !ready || (!journalOnly && route()==null) ||
+                        !("save".equals(operation) || "load".equals(operation) || "clear".equals(operation))) {
+                    result.cancel();
+                } else result.confirm(ledger.transfer(operation,payload));
+                return true;
+            }
+        });
+        dashboard.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                if (journalOnly) return true;
+                String url = request.getUrl().toString();
+                if(request.isForMainFrame() && request.hasGesture() && entered &&
+                        ("router55://access".equals(url) || "router55://priority".equals(url))) {
+                    manage(url.endsWith("access") ? "access" : "priority");
+                    return true;
+                }
+                if (request.isForMainFrame() && request.hasGesture() &&
+                        ("router55://traffic".equals(url) || "router55://dsl".equals(url))) {
+                    Toast.makeText(ReaderActivity.this, ar ? "جارٍ فتح الجدول…" : "Opening table…", Toast.LENGTH_SHORT).show();
+                    shortcut(url.endsWith("traffic") ? "traffic" : "dsl", ++navigation, 9, "");
+                }
+                return true;
+            }
+            @Override public void onPageFinished(WebView view, String url) {
+                if (!closing) {
+                    ready = true;
+                    if (journalOnly) {
+                        dashboard.evaluateJavascript("openLocalJournal()", null);
+                        return;
+                    }
+                    page.removeCallbacks(sample);
+                    page.post(sample);
+                }
+            }
+        });
+    }
+
+    private void loadDashboard(String html) {
+        dashboard.loadData(Base64.encodeToString(html.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP),
+                "text/html", "base64");
     }
 
     private String asset(String name) throws IOException {

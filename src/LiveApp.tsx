@@ -1,3 +1,4 @@
+import {androidNetwork} from './localNetwork';
 import {useEffect,useRef,useState} from 'react';
 import {House, LockKeyhole, Moon, QrCode, Router, Sun, Wrench} from 'lucide-react';
 import {translate, type Lang, type TranslationKey} from './strings';
@@ -31,7 +32,12 @@ export default function LiveApp(){
     try{await navigator.clipboard.writeText(value);tell(t('copied',{what:label}),'ok')}
     catch{tell(t('copy_failed'),'err')}
   }
-  const tabs=ar?['الاتصال','الأدوات','مشاركة','الخزنة']:['Connect','Tools','Share','Vault'];
+  async function openJournal(){
+    try {
+      await androidNetwork()!.nativePromise('LocalNetwork','openJournal',{language:lang});
+    } catch {tell(ar?'تعذر فتح سجل الهاتف':'Could not open local journal','err')}
+  }
+  const tabs=ar?['الرئيسية','الأدوات','مشاركة','الخزنة']:['Home','Tools','Share','Vault'];
   return <main className={'glass-backdrop live-root '+(dark?'night':'')}>
     <div className="mx-auto max-w-[480px] px-4 py-5 flex flex-col gap-4">
       <header className="live-top"><Router size={28}/><strong className="flex-1">{t('app_title')}</strong>
@@ -47,9 +53,15 @@ export default function LiveApp(){
       {tab===0&&<>
         <section className="live-lead"><small>ARCHER VR600 · V3</small>
           <h1>{ar?'متابعة شبكة البيت':'Home network'}</h1>
-          <p>{ar?'اختبر البوابة، ثم افتح لوحة المتابعة وسجّل الدخول في صفحة الراوتر.':'Check the gateway, open the dashboard and sign in on the router page.'}</p>
+          <p>{ar?'راجع القراءات المحفوظة على الهاتف حتى بدون واي فاي.':'Review saved readings on this phone, even offline.'}</p>
+          {androidNetwork() && <button className="mt-3 rounded-xl bg-white text-slate-900 font-bold px-4 py-3" onClick={openJournal}>
+            {ar?'فتح الباقة والسجل':'Open plan and history'}
+          </button>}
         </section>
-        <LocalRouter t={t}/>
+        <details>
+          <summary className="cursor-pointer py-3 font-bold">{ar?'تحديث البيانات عبر صفحة الراوتر':'Update using the router page'}</summary>
+          <LocalRouter t={t}/>
+        </details>
         <small className="text-center">Smart Router · 6.0 RC1</small>
       </>}
       {tab===1&&<><Compatibility t={t}/><LineComparison t={t}/></>}
