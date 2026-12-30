@@ -13,7 +13,8 @@ import android.widget.*;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.io.IOException;
-import org.json.JSONTokener;
+import android.util.Base64;
+import java.nio.charset.StandardCharsets;
 
 /** Private process with no Capacitor bridge. The router owns its login form. */
 public final class ReaderActivity extends Activity {
@@ -25,25 +26,44 @@ public final class ReaderActivity extends Activity {
     private boolean ar;
     private TextView status;
     private String diagnostic = "";
-    private final java.util.concurrent.atomic.AtomicInteger posts = new java.util.concurrent.atomic.AtomicInteger();
-    private boolean buttonSeen;
-    private boolean scriptError;
+    private WebView dashboard;
+    private boolean ready;
+    private boolean busy;
+    private String reader;
     private int generation;
-    private String probe;
-    private final Runnable inspect = new Runnable() {
+    private int sequence;
+
+    private void showSnapshot(String raw) {
+        if (!ready || closing) return;
+        // Never evaluate the router response as code in the offline dashboard.
+        if (raw == null || raw.length() > 64000) raw = "null";
+        String encoded = Base64.encodeToString(raw.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
+        dashboard.evaluateJavascript("receive('" + encoded + "')", null);
+    }
+
+    private final Runnable sample = new Runnable() {
         @Override public void run() {
-            if (closing || isFinishing() || page.getUrl() == null || !allowed(Uri.parse(page.getUrl()))) return;
-            int document = generation;
-            page.evaluateJavascript(probe, raw -> {
-                if (document != generation || closing || isFinishing()) return;
-                if (raw == null || !raw.matches("[0-7]")) { report("SCRIPT"); return; }
-                int flags = Integer.parseInt(raw);
-                buttonSeen |= (flags & 1) != 0;
-                scriptError |= (flags & 2) != 0;
-                String state = (flags & 4) != 0 ? "LOGIN" : "PAGE";
-                status.setText("V3 · " + state + (buttonSeen ? " · TAP" : "")
-                        + " · POST " + posts.get() + (scriptError && !diagnostic.contains(" · JS") ? " · JS" : "") + diagnostic);
-                if ((flags & 4) != 0) page.postDelayed(this, 900);
+            if (closing || isFinishing()) return;
+            if (route() == null) { finish(); return; }
+            page.removeCallbacks(this);
+            page.postDelayed(this, 5000);
+            if (!ready || busy || page.getUrl() == null || !allowed(Uri.parse(page.getUrl()))) return;
+            busy = true;
+            int doc = generation;
+            int ticket = ++sequence;
+            page.postDelayed(() -> {
+                if (ticket == sequence && !closing && busy) {
+                    sequence++;
+                    busy = false;
+                    showSnapshot(null);
+                    report("TIMEOUT");
+                }
+            }, 4500);
+            page.evaluateJavascript(reader, raw -> {
+                if (ticket != sequence || closing || isFinishing()) return;
+                busy = false;
+                if (route() == null) { finish(); return; }
+                if (doc == generation) showSnapshot(raw);
             });
         }
     };
@@ -72,10 +92,10 @@ public final class ReaderActivity extends Activity {
     private void report(String code) {
         runOnUiThread(() -> {
             if (closing || status == null) return;
-            if (code.equals("JS")) scriptError = true;
+
             if (diagnostic.contains(" · " + code) || diagnostic.length() > 32) return;
             diagnostic += " · " + code;
-            status.append(" · " + code);
+            status.setText(ar ? "V5 · اضغط لتفاصيل تحميل الصفحة" : "V5 · Tap for page diagnostics");
         });
     }
 
@@ -129,7 +149,7 @@ public final class ReaderActivity extends Activity {
         @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
             if (blankChild(request)) return null;
             if (allowed(request.getUrl()) && route() != null) {
-                if ("POST".equals(request.getMethod())) posts.incrementAndGet();
+
                 return null;
             }
             report("BLOCKED");
@@ -137,12 +157,15 @@ public final class ReaderActivity extends Activity {
         }
         @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
             generation++;
-            view.removeCallbacks(inspect);
+            sequence++;
+            busy = false;
+            showSnapshot(null);
+            view.removeCallbacks(sample);
             if (!allowed(Uri.parse(url)) || route() == null) finish();
         }
         @Override public void onPageFinished(WebView view, String url) {
-            view.removeCallbacks(inspect);
-            if (!closing && allowed(Uri.parse(url))) view.post(inspect);
+            view.removeCallbacks(sample);
+            if (!closing && allowed(Uri.parse(url))) view.post(sample);
         }
         @Override public void onReceivedHttpError(WebView view, WebResourceRequest req, WebResourceResponse response) {
             if (!"/favicon.ico".equals(req.getUrl().getPath())) report("HTTP " + response.getStatusCode());
@@ -171,12 +194,8 @@ public final class ReaderActivity extends Activity {
                 configured = true;
             }
             WebView.setWebContentsDebuggingEnabled(false);
-            try (BufferedReader source = new BufferedReader(new InputStreamReader(getAssets().open("pageState.js"),"UTF-8"))) {
-                StringBuilder js = new StringBuilder();
-                String line;
-                while ((line = source.readLine()) != null) js.append(line).append('\n');
-                probe = js.toString();
-            } catch (IOException missing) { finish(); return; }
+            reader = asset("reader.js");
+            String html = asset("dashboard.html").replace("<html>", ar ? "<html lang='ar'>" : "<html lang='en'>");
             page = new WebView(this);
             page.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
             page.setSaveEnabled(false);
@@ -204,8 +223,24 @@ public final class ReaderActivity extends Activity {
             root.addView(note);
             LinearLayout actions = new LinearLayout(this);
             Button read = new Button(this);
-            read.setText(ar ? "اقرأ الجدول الظاهر" : "Read visible table");
-            read.setOnClickListener(v -> readTable());
+            read.setText(ar ? "لوحة المتابعة" : "Dashboard");
+            read.setAllCaps(false);
+            read.setOnClickListener(v -> {
+                boolean open = dashboard.getVisibility() != View.VISIBLE;
+                dashboard.setVisibility(open ? View.VISIBLE : View.GONE);
+                read.setText(open ? (ar ? "صفحة الراوتر" : "Router page") : (ar ? "لوحة المتابعة" : "Dashboard"));
+                actions.getChildAt(1).setVisibility(open ? View.GONE : View.VISIBLE);
+                note.setVisibility(open ? View.GONE : View.VISIBLE);
+                status.setVisibility(open ? View.GONE : View.VISIBLE);
+                if (open) {
+                    page.clearFocus();
+                    getSystemService(android.view.inputmethod.InputMethodManager.class)
+                        .hideSoftInputFromWindow(page.getWindowToken(), 0);
+                    dashboard.requestFocus();
+                    page.removeCallbacks(sample);
+                    page.post(sample);
+                }
+            });
             actions.addView(read,new LinearLayout.LayoutParams(0,-2,1));
             Button zoom = new Button(this);
             zoom.setText(ar ? "تكبير" : "Zoom");
@@ -218,46 +253,61 @@ public final class ReaderActivity extends Activity {
             root.addView(actions);
             status = new TextView(this);
             status.setPadding(24, 0, 24, 0);
-            status.setText(ar ? "القارئ ٣ · جارٍ فتح الصفحة" : "Reader 3 · Loading");
+            status.setText(ar ? "V5 · قراءة تلقائية للجدول المفتوح" : "V5 · Automatic table reading");
+            status.setOnClickListener(v -> {
+                if (!diagnostic.isEmpty()) Toast.makeText(this, diagnostic, Toast.LENGTH_LONG).show();
+            });
             root.addView(status);
-            root.addView(page,new LinearLayout.LayoutParams(-1,0,1));
+            FrameLayout panes = new FrameLayout(this);
+            panes.addView(page);
+            dashboard = new WebView(this);
+            dashboard.setSaveEnabled(false);
+            WebSettings local = dashboard.getSettings();
+            local.setBlockNetworkLoads(true);
+            local.setAllowFileAccess(false);
+            local.setAllowContentAccess(false);
+            local.setJavaScriptEnabled(true);
+            dashboard.setWebViewClient(new WebViewClient() {
+                @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                    return true;
+                }
+                @Override public void onPageFinished(WebView view, String url) {
+                    if (!closing) {
+                        ready = true;
+                        page.removeCallbacks(sample);
+                        page.post(sample);
+                    }
+                }
+            });
+            dashboard.setVisibility(View.GONE);
+            panes.addView(dashboard);
+            root.addView(panes,new LinearLayout.LayoutParams(-1,0,1));
             setContentView(root);
+            dashboard.loadData(Base64.encodeToString(html.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP),
+                    "text/html", "base64");
             CookieManager.getInstance().removeAllCookies(done -> {
                 if (!closing && route() != null) page.loadUrl(ROOT);
                 else finish();
             });
-        } catch (RuntimeException error) { finish(); }
+        } catch (IOException | RuntimeException error) {
+            Toast.makeText(this, ar ? "تعذر فتح لوحة المتابعة" : "Dashboard unavailable", Toast.LENGTH_LONG).show();
+            finish();
+        }
     }
 
-    private void readTable() {
-        if (closing || route() == null) { finish(); return; }
-        if (page.getUrl() == null || !allowed(Uri.parse(page.getUrl()))) return;
-        try (BufferedReader source = new BufferedReader(new InputStreamReader(getAssets().open("reader.js"),"UTF-8"))) {
+    private String asset(String name) throws IOException {
+        try (BufferedReader source = new BufferedReader(new InputStreamReader(getAssets().open(name), StandardCharsets.UTF_8))) {
             StringBuilder script = new StringBuilder();
             String line;
             while ((line = source.readLine()) != null) script.append(line).append('\n');
-            page.evaluateJavascript(script.toString(), raw -> {
-                if (closing || isFinishing() || route() == null) return;
-                String result = "";
-                try {
-                    Object value = new JSONTokener(raw).nextValue();
-                    if (value instanceof String && ((String)value).length() <= 20000) result = (String)value;
-                } catch (Exception ignored) { /* never log page content */ }
-                if (result.isEmpty()) result = ar ? "لم أجد جدولًا مدعومًا. افتح Traffic Monitor أو Status وانتظر ظهور الأرقام."
-                    : "No supported rows. Open Traffic Monitor or Status and wait for the numbers.";
-                AlertDialog dialog = new AlertDialog.Builder(this)
-                    .setTitle(ar ? "لقطة من الصفحة · ↑ رفع ↓ تنزيل Σ استهلاك" : "Snapshot · ↑ up ↓ down Σ usage")
-                    .setMessage(result).setPositiveButton(android.R.string.ok,null).create();
-                dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-                dialog.show();
-            });
-        } catch (IOException error) { finish(); }
+            return script.toString();
+        }
     }
 
     @Override protected void onPause() {
         closing = true;
         if (page != null) {
-            page.removeCallbacks(inspect);
+            page.removeCallbacks(sample);
             page.stopLoading();
             page.onPause();
             page.clearHistory();
@@ -272,6 +322,10 @@ public final class ReaderActivity extends Activity {
     @Override protected void onDestroy() {
         closing = true;
         if (listening) manager.unregisterNetworkCallback(observer);
+        if (dashboard != null) {
+            if (dashboard.getParent() != null) ((android.view.ViewGroup)dashboard.getParent()).removeView(dashboard);
+            dashboard.destroy();
+        }
         if (page != null) {
             if (page.getParent() != null) ((android.view.ViewGroup)page.getParent()).removeView(page);
             page.destroy();

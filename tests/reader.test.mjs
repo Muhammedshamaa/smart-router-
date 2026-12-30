@@ -1,28 +1,35 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 
 const script = readFileSync('android-demo/network/reader.js','utf8');
-function read(rows) {
-  const document = {querySelectorAll: selector => selector !== 'tr' ? [] : rows.map(values => ({
+function read(rows, login=false) {
+  const document = {querySelectorAll: selector => selector === 'input[type=password]' && login ?
+    [{getClientRects:()=>[1]}] : selector !== 'tr' ? [] : rows.map(values => ({
     getClientRects: () => [1], querySelector: () => null,
-    cells: values.map(innerText => ({ innerText })),
+    cells: values.map(innerText => ({innerText})),
   }))};
-  return vm.runInNewContext(script,{document});
+  return JSON.parse(JSON.stringify(vm.runInNewContext(script,{document})));
 }
 const header = ['Connection Type','Device Name','MAC Address','Real Time-Rate','Traffic Usage'];
 const device = ['5G','Sample','hidden','1.093KB/s↑\n6.370KB/s↓','991.826K'];
-test('traffic snapshot keeps units and omits address column', () => {
-  assert.equal(read([header, device]), 'Sample · 5G\n↑ 1.093KB/s    ↓ 6.370KB/s    Σ 991.826K');
-  assert.match(read([header,['2.4G','','hidden','2B/s↑0B/s↓','1.599M']]), /↓ 0B\/s/);
+test('keeps rate direction, decimals and zero, omits MAC', () => {
+  assert.deepEqual(read([header,device]).devices,[['Sample','5G','1.093KB/s','6.370KB/s','991.826K']]);
+  assert.deepEqual(read([header,['2.4G','','hidden','2B/s↑0B/s↓','1.599M']]).devices,[['—','2.4G','2B/s','0B/s','1.599M']]);
 });
 test('missing header, disabled monitor and ambiguous rates provide no data', () => {
-  assert.equal(read([device]),'');
-  assert.equal(read([header,['--','--','--','--','--'],[...device.slice(0,3),'1 2','5M']]),'');
+  assert.deepEqual(read([device]).devices,[]);
+  assert.deepEqual(read([header,['--','--','--','--','--'],[...device.slice(0,3),'1 2','5M']]).devices,[]);
 });
 test('DSL direction follows verified headers only', () => {
-  const snr = ['SNR Margin (dB)','8.2','11.7'];
-  assert.equal(read([['','Upstream','Downstream'],snr]),'SNR Margin (dB)\n↑ 8.2    ↓ 11.7');
-  assert.equal(read([['','Downstream','Upstream'],snr]),'');
+  const snr = ['SNR Margin (dB)','8','11.7'];
+  assert.deepEqual(read([['','Upstream','Downstream'],snr,['Errors (pkts)','0','0']]).line,[[2,'8','11.7'],[4,'0','0']]);
+  assert.deepEqual(read([['','Downstream','Upstream'],snr]).line,[]);
+});
+test('visible login overrides previous tables',()=>assert.deepEqual(read([header,device],true),{login:true}));
+test('keeps separate duplicate devices and drops direction overrides',()=>{
+  const r=read([header,device,['5G','\u202eSample',...device.slice(2)]]);
+  assert.equal(r.devices.length,2);
+  assert.deepEqual(r.devices[0],r.devices[1]);
 });

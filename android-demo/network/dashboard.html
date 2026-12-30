@@ -1,0 +1,149 @@
+<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eff4f8;color:#132e46;font:15px/1.55 system-ui,sans-serif}main{max-width:720px;margin:auto;padding:14px}
+header{background:#10334d;color:white;padding:17px;border-radius:19px}
+h1,h2,p{margin:0}h1{font-size:21px}h2{font-size:17px}header p{color:#cee7ef;font-size:13px;margin-top:6px}
+nav,.row,.stats{display:flex;align-items:center;justify-content:space-between;gap:8px}nav{margin:12px 0;background:#dee8ef;padding:4px;border-radius:14px}
+button{border:none;flex:1;font:inherit;font-weight:650;min-height:44px;border-radius:11px;background:none;color:#39556b}
+button[aria-pressed=true]{background:#fff;color:#006c60;box-shadow:0 1px 4px #14364e19}
+article{background:white;border-radius:17px;margin:10px 0;padding:15px;border:1px solid #dce6ed}
+small,.muted{color:#50697a;font-size:13px}.badge{font-size:12px;white-space:nowrap;color:#086450;background:#dbf6ee;padding:4px 9px;border-radius:12px}
+.saved{color:#805211;background:#fff0cc}bdi{overflow-wrap:anywhere;font-weight:700}
+.stats{margin-top:12px;align-items:flex-start}.stats>div{min-width:0;flex:1}.stats b{display:block;direction:ltr;unicode-bidi:isolate;font-size:clamp(12px,3.5vw,16px);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.stats>div:nth-child(1) b{color:#086d67}.stats>div:nth-child(2) b{color:#2558ad}
+.track{background:#edf3f6;height:7px;margin-top:7px;border-radius:5px;overflow:hidden}.fill{background:#0e9183;height:100%;border-radius:5px}.up{background:#477bd5}
+svg{display:block;width:100%;height:82px;margin-top:10px;background:repeating-linear-gradient(0deg,#e5eff3 0 1px,transparent 1px 25%)}
+.empty{padding:25px 15px;line-height:1.9}time{direction:ltr;unicode-bidi:isolate}#stamp{margin:6px 2px}#hint{margin-top:15px}
+</style></head><body><main>
+<header><h1 id="title"></h1><p id="notice"></p></header>
+<nav><button id="traffic"></button><button id="dsl"></button></nav>
+<div class="row" id="stamp"></div><section id="cards"></section><p class="muted" id="hint"></p>
+</main><script>
+'use strict';
+const el=id=>document.getElementById(id);
+const ar=location.hash!=='#en' && document.documentElement.lang!=='en';
+document.documentElement.dir=ar?'rtl':'ltr';
+document.documentElement.lang=ar?'ar':'en';
+const t=(a,b)=>ar?a:b;
+const sections=['traffic','dsl'];
+let selected=0, manual=false, snapshots=[null,null], active=[false,false], trend=[];
+function add(parent,tag,text,cls){
+  const node=document.createElement(tag);
+  if(text!==undefined) node.textContent=text;
+  if(cls) node.className=cls;
+  parent.appendChild(node);
+  return node;
+}
+const labels=ar?['سرعة المزامنة','أقصى سرعة مقدّرة','هامش الضوضاء','توهين الخط','أخطاء الحزم']:
+  ['Sync rate','Attainable rate','SNR margin','Line attenuation','Packet errors'];
+const units=['kbps','kbps','dB','dB','pkts'];
+function amount(raw){
+  const m=/^(\d+(?:\.\d+)?)\s*([KMGT]?)B?(?:\/s)?$/i.exec(raw);
+  return m ? Number(m[1])*1000**(' KMGT'.indexOf(m[2].toUpperCase())||0) : NaN;
+}
+function valid(row,i){
+  if(!Array.isArray(row))return false;
+  if(i===1)return row.length===3 && Number.isInteger(row[0]) && row[0]>=0 && row[0]<5 &&
+    row.slice(1).every(v=>typeof v==='string' && /^-?\d{1,12}(?:\.\d{1,8})?$/.test(v));
+  return row.length===5 && row.every(v=>typeof v==='string' && v.length<=48) &&
+    row.slice(2).every(x=>Number.isFinite(amount(x))) && row[2].endsWith('/s') && row[3].endsWith('/s');
+}
+function metric(box,label,value,ratio,up){
+  const part=add(box,'div');
+  add(part,'small',label);add(part,'b',value);
+  if(Number.isFinite(ratio)){
+    const bar=add(add(part,'div',undefined,'track'),'div',undefined,up?'fill up':'fill');
+    bar.style.width=Math.min(100,Math.max(0,ratio*100))+'%';
+  }
+}
+function chart(parent){
+  const box=add(parent,'article');
+  add(box,'h2',t('مجموع سرعات الصفوف','Rates across visible rows'));
+  const stats=add(box,'div',undefined,'stats');
+  const last=trend[trend.length-1];
+  metric(stats,t('التنزيل ↓','Download ↓'),(last[0]/1000).toFixed(3)+' KB/s');
+  metric(stats,t('الرفع ↑','Upload ↑'),(last[1]/1000).toFixed(3)+' KB/s');
+  if(trend.length>1){
+    const ns='http://www.w3.org/2000/svg';
+    const svg=document.createElementNS(ns,'svg');
+    svg.setAttribute('viewBox','0 0 300 80');svg.setAttribute('preserveAspectRatio','none');
+    const max=Math.max(1,...trend.flat());
+    ['#0e9183','#477bd5'].forEach((color,i)=>{
+      const line=document.createElementNS(ns,'polyline');
+      line.setAttribute('points',trend.map((p,j)=>[2+296*j/(trend.length-1),76-72*p[i]/max].join(',')).join(' '));
+      line.setAttribute('stroke',color);line.setAttribute('fill','none');line.setAttribute('stroke-width','2.5');svg.appendChild(line);
+    });
+    box.appendChild(svg);
+  }
+  add(box,'small',t('آخر القراءات من اليسار لليمين · ','Recent readings, left to right · ')+trend.length);
+}
+function display(){
+  const snap=snapshots[selected], live=active[selected];
+  el('title').textContent=t('متابعة الراوتر','Router dashboard');
+  el('traffic').textContent=t('الأجهزة','Devices')+(snapshots[0]?' · '+snapshots[0].rows.length:'');
+  el('dsl').textContent=t('الخط DSL','DSL line');
+  sections.forEach((k,i)=>el(k).setAttribute('aria-pressed',String(selected===i)));
+  const stamp=el('stamp'),cards=el('cards');stamp.textContent='';cards.textContent='';
+  el('hint').textContent=t('القراءة من الجدول المفتوح كل ٥ ثوانٍ. استخدم «صفحة الراوتر» لتغيير الجدول أو تحديثه.','Reads the open table every 5 seconds. Use Router page to change or refresh it.');
+  if(!snap){
+    add(cards,'article',t('من صفحة الراوتر افتح ','On the router page open ')+(selected?'Advanced › Status › DSL':'Advanced › System Tools › Traffic Monitor')+t(' وانتظر ظهور الأرقام.',' and wait for values.'),'empty');
+    return;
+  }
+  add(stamp,'span',live?t('الجدول مفتوح','Table detected'):t('قراءة سابقة','Previous reading'),live?'badge':'badge saved');
+  add(stamp,'time',snap.time,'muted');
+  const down=t('تنزيل ↓','Down ↓'),up=t('رفع ↑','Up ↑');
+  if(!selected){
+    chart(cards);
+    add(cards,'small',t('الشريط يقارن الاستهلاك بأعلى صف ظاهر','Bars compare usage with the largest visible row'));
+    const max=Math.max(1,...snap.rows.map(r=>amount(r[4])));
+    snap.rows.forEach(([name,band,u,d,usage],i)=>{
+      const box=add(cards,'article'),head=add(box,'div',undefined,'row');
+      add(head,'bdi',name==='Unknown'||name==='—'?t('غير معروف','Unknown')+' #'+(i+1):name);
+      add(head,'span',band,'badge').dir='ltr';
+      const stats=add(box,'div',undefined,'stats');
+      metric(stats,down,d);metric(stats,up,u);metric(stats,t('استهلاك','Usage'),usage);
+      add(add(box,'div',undefined,'track'),'div',undefined,'fill').style.width=100*amount(usage)/max+'%';
+    });
+  }else{
+    const peak=snap.rows.find(r=>r[0]===1);
+    snap.rows.forEach(([id,u,d])=>{
+      const box=add(cards,'article'),head=add(box,'div',undefined,'row');
+      add(head,'h2',labels[id]);add(head,'small',units[id]);
+      const stats=add(box,'div',undefined,'stats');
+      metric(stats,down,d,id===0&&peak?+d/+peak[2]:NaN);
+      metric(stats,up,u,id===0&&peak?+u/+peak[1]:NaN,true);
+      if(id===0&&peak)add(box,'small',t('مقارنة بأقصى سرعة مقدّرة','Relative to attainable rates'));
+    });
+  }
+}
+sections.forEach((k,i)=>el(k).onclick=()=>{manual=true;selected=i;display()});
+function update(data){
+  if(data && data.login===true){snapshots=[null,null];trend=[];manual=false;selected=0}
+  const previous=active;
+  active=[data && data.devices,data && data.line].map((rows,i)=>{
+    if(!Array.isArray(rows)||!rows.length||rows.length>(i?5:100)||!rows.every(r=>valid(r,i)))return false;
+    snapshots[i]={rows,time:new Date().toTimeString().slice(0,8)};
+    if(i===0){
+      if(!previous[0])trend=[];
+      trend.push([3,2].map(k=>rows.reduce((sum,r)=>sum+amount(r[k]),0)));
+      if(trend.length>30)trend.shift();
+    }
+    return true;
+  });
+  if(!manual && active.includes(true))selected=active.indexOf(true);
+  el('notice').textContent=data && data.login?t('سجّل الدخول من صفحة الراوتر','Sign in on the router page'):
+    active[0]?t('قراءة جدول استهلاك الأجهزة','Reading Traffic Monitor'):
+    active[1]?t('قراءة بيانات الخط','Reading DSL status'):
+    t('لا يوجد جدول مدعوم مفتوح الآن','No supported table detected');
+  display();
+}
+function receive(encoded){
+  try{
+    const bytes=Uint8Array.from(atob(encoded),ch=>ch.charCodeAt(0));
+    update(JSON.parse(new TextDecoder().decode(bytes)));
+  }catch{update(null)}
+}
+update(null);
+</script></body></html>
