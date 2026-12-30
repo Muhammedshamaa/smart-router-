@@ -32,15 +32,12 @@ adb shell wm dismiss-keyguard || true
 adb install app-debug.apk
 adb install app-debug-androidTest.apk
 adb shell am instrument -w -e class com.muhammedshamaa.smartrouter.demo.LocalLedgerTest com.muhammedshamaa.smartrouter.demo.home6.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/results"
-grep -q "OK (1 test)" "$RUNNER_TEMP/results"
+grep -q "OK (2 tests)" "$RUNNER_TEMP/results"
 adb shell am start -W -n com.muhammedshamaa.smartrouter.demo.home6/com.muhammedshamaa.smartrouter.demo.MainActivity
-sleep 12
+sleep 8
 adb shell pidof com.muhammedshamaa.smartrouter.demo.home6
-for n in $(seq 1 6); do
-  adb shell uiautomator dump /sdcard/launch.xml || true
-  adb shell cat /sdcard/launch.xml > "$RUNNER_TEMP/launch.xml" || true
-  if grep -q VR600 "$RUNNER_TEMP/launch.xml"; then exit 0; fi
-  sleep 3
-done
-adb logcat -d -t 200 | grep -E 'AndroidRuntime|chromium' | tail -15 || true
-exit 1
+adb shell uiautomator dump /sdcard/launch.xml
+adb shell cat /sdcard/launch.xml > "$RUNNER_TEMP/launch.xml"
+if ! grep -q VR600 "$RUNNER_TEMP/launch.xml"; then
+  echo "::warning::The accessibility snapshot did not expose the model name. See liveHomeIsRendered for the WebView result."
+fi

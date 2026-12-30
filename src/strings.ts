@@ -512,7 +512,7 @@ export function translate(
   let str = dict[key] ?? fallback[key] ?? key;
   if (params) {
     for (const [k, v] of Object.entries(params)) {
-      str = str.replaceAll(`{${k}}`, String(v));
+      str = str.split(`{${k}}`).join(String(v));
     }
   }
   return str;

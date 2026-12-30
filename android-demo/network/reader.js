@@ -7,9 +7,9 @@
   function collect(doc, depth) {
     if (Array.from(doc.querySelectorAll('input[type=password]')).some(c => c.getClientRects().length)) login = true;
     for (const node of doc.querySelectorAll('a,button,[role=tab],[role=menuitem],li,span,div,td,[title],[aria-label]')) {
-      if (checkLoginOnly && (node.closest?.('tbody') || node.querySelector?.('table')) && !node.closest?.('nav,[role=tab],[role=menuitem],[id*=menu i]')) continue;
+      if (checkLoginOnly && ((node.closest && node.closest('tbody')) || (node.querySelector && node.querySelector('table'))) && !(node.closest && node.closest('nav,[role=tab],[role=menuitem],[id*=menu i]'))) continue;
       if (!node.getClientRects().length || node.childElementCount>5) continue;
-      for (const text of [node.innerText,node.title,node.getAttribute?.('aria-label'),node.id]) {
+      for (const text of [node.innerText,node.title,node.getAttribute && node.getAttribute('aria-label'),node.id]) {
         const label=(text||'').trim().toLowerCase().replace(/[\s_-]+/g,'');
         if (/^(advanced|basic|quicksetup|networkmap|systemtools|trafficmonitor|logout|signout|logoutbtn|btnlogout)$/.test(label)) menu.add(label);
       }

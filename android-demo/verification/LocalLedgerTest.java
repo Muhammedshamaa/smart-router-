@@ -10,6 +10,25 @@ import static org.junit.Assert.*;
 
 @RunWith(AndroidJUnit4.class)
 public class LocalLedgerTest {
+    @Test public void liveHomeIsRendered() throws Exception {
+        android.app.Instrumentation runner=InstrumentationRegistry.getInstrumentation();
+        Context context=runner.getTargetContext();
+        android.content.Intent launch=new android.content.Intent(context,MainActivity.class)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+        MainActivity activity=(MainActivity)runner.startActivitySync(launch);
+        java.util.concurrent.atomic.AtomicReference<String> state = new java.util.concurrent.atomic.AtomicReference<>("");
+        try {
+            for(int i=0;i<40;i++){
+                runner.runOnMainSync(()->activity.getBridge().getWebView().evaluateJavascript(
+                    "JSON.stringify([document.readyState,document.body.innerText.includes('VR600'),document.querySelectorAll('button').length])",
+                    state::set));
+                Thread.sleep(500);
+                if(state.get()!=null && state.get().contains("true"))return;
+            }
+            fail("Live home was not rendered: "+state.get());
+        } finally { runner.runOnMainSync(activity::finish); }
+    }
+
     @Test public void ledgerRoundTripAndIdentity() throws Exception {
         Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
         assertTrue(context.getPackageName().endsWith(".home6"));
