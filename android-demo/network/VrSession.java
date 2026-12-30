@@ -11,10 +11,11 @@ import javax.crypto.spec.*;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 /** One VR600 owner login and identity read. No general command or web scripting interface.
- * Wire compatibility reference: tplinkrouterc6u TPLinkVRClient (vr.py and mr.py).
+ * Wire compatibility reference: tplinkrouterc6u TPLinkMRClientBase (getParm, mr.py).
  * Legacy router framing only. HTTP cannot establish the identity of the peer. */
 final class VrSession {
     interface Transport {
+        default String login(String ciphertext, String signature) throws IOException { throw new IOException(); }
         String request(String path, String body, String token) throws IOException;
     }
     private final Transport http;
@@ -62,7 +63,7 @@ final class VrSession {
         String home=http.request("/",null,null);
         if (!Pattern.compile("\\bArcher\\s+VR600\\b",Pattern.CASE_INSENSITIVE).matcher(home).find()) throw new IOException();
         stage="P01";
-        String params=http.request("/cgi/getGDPRParm","",null);
+        String params=http.request("/cgi/getParm","",null);
         stage="P02";
         if(params.isEmpty() || params.trim().startsWith("<") || params.length()>16384)throw new IOException();
         stage="P03";
@@ -103,11 +104,11 @@ final class VrSession {
         byte[] header=(prefix+"h="+digest+"&s="+(sequence+data.length())).getBytes(UTF_8);
         Cipher rsa=Cipher.getInstance("RSA/ECB/NoPadding");
         rsa.init(Cipher.ENCRYPT_MODE,publicKey);
-        StringBuilder body=new StringBuilder("sign=");
+        StringBuilder signature=new StringBuilder();
         for(int offset=0;offset<header.length;offset+=blockBytes)
-            body.append(hex(rsa.doFinal(Arrays.copyOfRange(header,offset,offset+blockBytes))));
-        body.append("\r\ndata=").append(data).append("\r\n");
-        String reply=http.request("/cgi_gdpr",body.toString(),token);
+            signature.append(hex(rsa.doFinal(Arrays.copyOfRange(header,offset,offset+blockBytes))));
+        if(login)return http.login(data,signature.toString());
+        String reply=http.request("/cgi_gdpr","sign="+signature+"\r\ndata="+data+"\r\n",token);
         aes.init(Cipher.DECRYPT_MODE,secret,vector);
         return new String(aes.doFinal(Base64.getDecoder().decode(reply.replaceAll("\\s",""))),UTF_8);
     }
@@ -117,11 +118,12 @@ final class VrSession {
         if(password==null || password.isEmpty() || password.length()>128 || !"ready".equals(stage))throw new IOException();
         stage="login";
         digest=hex(MessageDigest.getInstance("MD5").digest(("admin"+password).getBytes(UTF_8)));
-        String encoded=Base64.getEncoder().encodeToString(password.getBytes(UTF_8));
-        String reply=exchange("8\r\n[/cgi/login"+STACK+"2\r\nUserName=admin\r\nPasswd="+encoded+"\r\n",true);
-        String result=code(reply);
+        String reply=exchange("admin\n"+password,true);
+        stage="loginReply";
+        String result=parameter(reply,"\\$\\.ret","[0-9]{1,8}");
         if(!result.equals("0")){
             if(result.equals("71233"))stage="rejected";
+            else stage="declined";
             throw new IOException();
         }
         try {
@@ -132,7 +134,7 @@ final class VrSession {
         } finally {
             try {
                 String end=exchange("8\r\n[/cgi/logout"+STACK+"0\r\n\r\n",false);
-                logoutConfirmed=end.replace("\r","").trim().endsWith("[error]0");
+                logoutConfirmed=end.replace("\r","").trim().endsWith("[error]0") || "0".equals(code(end));
             } catch(Exception ignored) { /* Report cleanup uncertainty without logging transport content. */ }
             token=null; digest=null; key=null; iv=null; publicKey=null;
         }

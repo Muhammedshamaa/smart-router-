@@ -43,16 +43,17 @@ ET.ElementTree(current).write(xml / 'data_extraction_rules.xml')
 # Use a separate installation for the experimental HTTP reader, away from existing vaults.
 gradle = main.parents[1] / 'build.gradle'
 original = 'applicationId "com.muhammedshamaa.smartrouter.demo"'
-reader_id = 'applicationId "com.muhammedshamaa.smartrouter.demo.direct711"'
+reader_id = 'applicationId "com.muhammedshamaa.smartrouter.demo.direct712"'
 content = gradle.read_text().replace(original, reader_id).replace('applicationId "com.muhammedshamaa.smartrouter.demo.reader"', reader_id)
 content = content.replace('applicationId "com.muhammedshamaa.smartrouter.demo.reader3"', reader_id)
 content = content.replace('applicationId "com.muhammedshamaa.smartrouter.demo.dashboard5"', reader_id)
 content = content.replace('applicationId "com.muhammedshamaa.smartrouter.demo.dashboard55"', reader_id)
 content = content.replace('applicationId "com.muhammedshamaa.smartrouter.demo.dashboard551"', reader_id)
 content = content.replace('applicationId "com.muhammedshamaa.smartrouter.demo.dashboard552"', reader_id)
-content = content.replace('versionCode 1\n', 'versionCode 70102\n').replace('versionName "1.0"', 'versionName "7.1.1-test"')
-content = content.replace('.demo.home6"', '.demo.direct711"').replace('versionCode 60001','versionCode 70102').replace('6.0-rc1','7.1.1-test')
-content = content.replace('.demo.direct71"', '.demo.direct711"').replace('versionCode 70101','versionCode 70102').replace('7.1-test1','7.1.1-test')
+content = content.replace('versionCode 1\n', 'versionCode 70103\n').replace('versionName "1.0"', 'versionName "7.1.2-test"')
+content = content.replace('.demo.home6"', '.demo.direct712"').replace('versionCode 60001','versionCode 70103').replace('6.0-rc1','7.1.2-test')
+content = content.replace('.demo.direct71"', '.demo.direct712"').replace('versionCode 70101','versionCode 70103').replace('7.1-test1','7.1.2-test')
+content = content.replace('.demo.direct711"', '.demo.direct712"').replace('versionCode 70102','versionCode 70103').replace('7.1.1-test','7.1.2-test')
 if 'com.squareup.okhttp3:okhttp:' not in content:
     content += "\ndependencies { implementation 'com.squareup.okhttp3:okhttp:4.12.0' }\n"
 if reader_id not in content:
@@ -70,7 +71,7 @@ if not any(tag.get(attr) == activity for tag in app.findall('activity')):
     ET.SubElement(app, 'activity', {attr: activity, f'{{{ns}}}exported':'false',
         f'{{{ns}}}process':':reader', f'{{{ns}}}theme':'@android:style/Theme.Material.Light.NoActionBar'})
 app.set(f'{{{ns}}}networkSecurityConfig','@xml/router_network')
-app.set(f'{{{ns}}}label','Smart Router 7.1.1 Test')
+app.set(f'{{{ns}}}label','Smart Router 7.1.2 Test')
 (xml / 'router_network.xml').write_text("""<network-security-config>
     <base-config cleartextTrafficPermitted="false"/>
     <domain-config cleartextTrafficPermitted="true">
@@ -80,7 +81,7 @@ app.set(f'{{{ns}}}label','Smart Router 7.1.1 Test')
 
 for tag in app.findall('activity'):
     if tag.get(attr, '').endswith('.MainActivity'):
-        tag.set(f'{{{ns}}}label', 'Smart Router 7.1.1 Test')
+        tag.set(f'{{{ns}}}label', 'Smart Router 7.1.2 Test')
 tree.write(manifest, encoding='utf-8', xml_declaration=True)
 
 # Instrumentation code is compiled only for the Android test package.

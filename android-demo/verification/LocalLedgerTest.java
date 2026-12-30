@@ -10,6 +10,24 @@ import static org.junit.Assert.*;
 
 @RunWith(AndroidJUnit4.class)
 public class LocalLedgerTest {
+    @Test public void loginUsesFixedLocalPostAndEscapesFields() throws Exception {
+        okhttp3.Request setup=VrTransport.localRequest("/cgi/getParm","");
+        assertEquals("POST",setup.method());
+        assertEquals("/cgi/getParm",setup.url().encodedPath());
+        assertEquals("192.168.1.1",setup.url().host());
+        assertEquals(0L,setup.body().contentLength());
+        assertEquals(1,setup.url().querySize());
+        assertNotNull(setup.url().queryParameter("_"));
+        okhttp3.Request request=VrTransport.loginRequest("abc+/==","f00d");
+        assertEquals("POST",request.method());
+        assertEquals("192.168.1.1",request.url().host());
+        assertEquals("/cgi/login",request.url().encodedPath());
+        assertEquals("abc+/==",request.url().queryParameter("data"));
+        assertEquals("f00d",request.url().queryParameter("sign"));
+        assertEquals("0",request.url().queryParameter("LoginStatus"));
+        assertEquals(0L,request.body().contentLength());
+    }
+
     @Test public void liveHomeIsRendered() throws Exception {
         android.app.Instrumentation runner=InstrumentationRegistry.getInstrumentation();
         Context context=runner.getTargetContext();
@@ -31,7 +49,7 @@ public class LocalLedgerTest {
 
     @Test public void ledgerRoundTripAndIdentity() throws Exception {
         Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
-        assertTrue(context.getPackageName().endsWith(".direct711"));
+        assertTrue(context.getPackageName().endsWith(".direct712"));
         LocalLedger first=new LocalLedger(context);
         assertEquals("",first.transfer("load",""));
         String raw="{\"addresses\":[\"02AA00000001\",\"02AA00000002\"],\"devices\":[[],[]]}";

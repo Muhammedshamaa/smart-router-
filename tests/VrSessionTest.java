@@ -28,23 +28,40 @@ public class VrSessionTest {
         KeyPairGenerator gen=KeyPairGenerator.getInstance("RSA");
         gen.initialize(512);
         String modulus=((RSAPublicKey)gen.generateKeyPair().getPublic()).getModulus().toString(16);
-        calls.set(0);
-        VrSession stop=new VrSession((path,data,token)->{
-            switch(calls.incrementAndGet()){
-                case 1:return "Archer VR600";
-                case 2:
-                    assert path.equals("/cgi/getGDPRParm") && data.isEmpty();
-                    return "var nn=\""+modulus+"\"; var ee=\"010001\"; var seq=\"700\"; $.ret=0;";
-                case 3:
-                    assert path.equals("/cgi_gdpr") && token==null;
-                    assert data.startsWith("sign=") && !data.contains("test-only");
-                    throw new IOException();
-                default:throw new AssertionError("Unexpected retry");
+        for(String outcome:new String[]{"login","rejected","declined","loginReply","session"}){
+            calls.set(0);
+            VrSession stop=new VrSession(new VrSession.Transport(){
+                public String request(String path,String data,String token)throws IOException {
+                    switch(calls.incrementAndGet()){
+                        case 1:assert path.equals("/") && data==null;return "Archer VR600";
+                        case 2:
+                            assert path.equals("/cgi/getParm") && data.isEmpty() && token==null;
+                            return "var nn=\""+modulus+"\"; var ee=\"010001\"; var seq=\"700\"; $.ret=0;";
+                        case 4:assert outcome.equals("session") && path.equals("/") && data==null;return "<html>";
+                        case 5:assert path.equals("/cgi_gdpr");throw new IOException();
+                        default:throw new AssertionError("Unexpected retry or operation");
+                    }
+                }
+                public String login(String data,String signature)throws IOException {
+                    assert calls.incrementAndGet()==3;
+                    assert signature.matches("[a-f0-9]{256}");
+                    assert data.length()>0 && !data.contains("test-only");
+                    switch(outcome){
+                        case "login":throw new IOException();
+                        case "rejected":return "$.ret=71233;";
+                        case "declined":return "$.ret=71234;";
+                        case "session":return "$.ret=0;";
+                        default:return "<html>";
+                    }
+                }
+            });
+            stop.prepare();
+            assert calls.get()==2;
+            for(int i=0;i<2;i++){
+                try{stop.verify("test-only");throw new AssertionError();}catch(IOException expected){}
             }
-        });
-        stop.prepare();
-        try{stop.verify("test-only");throw new AssertionError();}catch(IOException expected){}
-        assert calls.get()==3 && stop.stage.equals("login");
+            assert calls.get()==(outcome.equals("session")?5:3) && stop.stage.equals(outcome);
+        }
         for(int bits:new int[]{512,1024,2048}){
             gen.initialize(bits);
             String n=((RSAPublicKey)gen.generateKeyPair().getPublic()).getModulus().toString(16);
@@ -53,7 +70,7 @@ public class VrSessionTest {
             VrSession check=new VrSession((path,data,token)->{
                 count.incrementAndGet();
                 if(path.equals("/"))return "Archer VR600";
-                assert path.equals("/cgi/getGDPRParm");
+                assert path.equals("/cgi/getParm");
                 return params;
             });
             check.prepare();

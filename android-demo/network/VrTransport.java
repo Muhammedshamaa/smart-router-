@@ -28,11 +28,32 @@ final class VrTransport implements VrSession.Transport {
         client.connectionPool().evictAll();
         session=null;
     }
+    private boolean loginSent;
+
+    // The getParm protocol uses an empty POST and encoded fields. Never log request URLs.
+    static Request loginRequest(String ciphertext,String signature){
+        HttpUrl url=HttpUrl.get(ORIGIN+"/cgi/login").newBuilder()
+            .addQueryParameter("data",ciphertext).addQueryParameter("sign",signature)
+            .addQueryParameter("Action","1").addQueryParameter("LoginStatus","0")
+            .addQueryParameter("isMobile","0").addQueryParameter("_",Long.toString(System.currentTimeMillis())).build();
+        return new Request.Builder().url(url).post(RequestBody.create(null,new byte[0])).build();
+    }
+    @Override public synchronized String login(String ciphertext,String signature) throws IOException {
+        if(loginSent || closed)throw new IOException();
+        loginSent=true;
+        return send(loginRequest(ciphertext,signature).newBuilder(),null);
+    }
     @Override public String request(String path,String body,String token) throws IOException {
-        if(!("/".equals(path) || "/cgi/getGDPRParm".equals(path) || "/cgi_gdpr".equals(path)))throw new IOException();
-        Request.Builder b=new Request.Builder().url(ORIGIN+path+"?_="+System.currentTimeMillis())
-            .header("Referer",ORIGIN+"/").header("Cache-Control","no-store");
+        return send(localRequest(path,body).newBuilder(),token);
+    }
+    static Request localRequest(String path,String body) throws IOException {
+        if(!("/".equals(path) || "/cgi/getParm".equals(path) || "/cgi_gdpr".equals(path)))throw new IOException();
+        Request.Builder b=new Request.Builder().url(ORIGIN+path+"?_="+System.currentTimeMillis());
         if(body!=null)b.post(RequestBody.create(null,body.getBytes(UTF_8)));
+        return b.build();
+    }
+    private String send(Request.Builder b,String token) throws IOException {
+        b.header("Referer",ORIGIN+"/").header("Cache-Control","no-store");
         if(session!=null)b.header("Cookie",session);
         if(token!=null)b.header("TokenID",token);
         Call call=client.newCall(b.build());
