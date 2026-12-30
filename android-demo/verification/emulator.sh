@@ -22,4 +22,5 @@ adb shell am start -W -n com.muhammedshamaa.smartrouter.demo.home6/com.muhammeds
 sleep 8
 adb shell pidof com.muhammedshamaa.smartrouter.demo.home6
 adb shell uiautomator dump /sdcard/launch.xml
-adb shell cat /sdcard/launch.xml | grep -q 'VR600'
+adb shell cat /sdcard/launch.xml > "$RUNNER_TEMP/launch.xml"
+grep -q VR600 "$RUNNER_TEMP/launch.xml"

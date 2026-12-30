@@ -83,3 +83,18 @@ tree.write(manifest, encoding='utf-8', xml_declaration=True)
 checks = main.parent / 'androidTest/java/com/muhammedshamaa/smartrouter/demo'
 checks.mkdir(exist_ok=True, parents=True)
 copyfile(here.parent / 'verification/LocalLedgerTest.java', checks / 'LocalLedgerTest.java')
+
+# Keep production signing credentials on the owner's machine, outside the repository.
+if 'SMART_ROUTER_KEYSTORE' not in gradle.read_text():
+    with gradle.open('a') as build:
+        build.write("""
+if (System.getenv('SMART_ROUTER_KEYSTORE')) {
+    android.signingConfigs.create('owner') {
+        storeFile file(System.getenv('SMART_ROUTER_KEYSTORE'))
+        storePassword System.getenv('SMART_ROUTER_STORE_PASSWORD')
+        keyAlias System.getenv('SMART_ROUTER_KEY_ALIAS')
+        keyPassword System.getenv('SMART_ROUTER_KEY_PASSWORD')
+    }
+    android.buildTypes.release.signingConfig = android.signingConfigs.owner
+}
+""")
