@@ -436,7 +436,7 @@ public final class ReaderActivity extends Activity {
             root.addView(refreshBar);
             status = new TextView(this);
             status.setPadding(24, 0, 24, 0);
-            status.setText(ar ? "6 RC1 · اختر فترة التحديث من لوحة المتابعة" : "6 RC1 · Choose refresh interval in Dashboard");
+            status.setText(ar ? "اختر فترة التحديث من لوحة المتابعة" : "Choose refresh interval in Dashboard");
 
             root.addView(status);
             FrameLayout panes = new FrameLayout(this);
