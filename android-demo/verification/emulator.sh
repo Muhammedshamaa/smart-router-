@@ -29,7 +29,7 @@ done
 adb shell getprop sys.boot_completed | grep -q 1
 adb shell input keyevent 82
 adb shell wm dismiss-keyguard || true
-adb install app-debug.apk
+adb install Smart-Router-8-debug-testing-only.apk
 adb install app-debug-androidTest.apk
 adb shell am instrument -w -e class com.muhammedshamaa.smartrouter.demo.LocalLedgerTest com.muhammedshamaa.smartrouter.demo.multi80.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/results"
 grep -q "OK (5 tests)" "$RUNNER_TEMP/results"

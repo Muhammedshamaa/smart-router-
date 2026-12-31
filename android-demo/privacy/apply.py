@@ -1,6 +1,7 @@
 """Apply privacy settings to the generated Capacitor Android demo before Gradle runs."""
 from pathlib import Path
 from shutil import copyfile
+import re
 import xml.etree.ElementTree as ET
 
 here = Path(__file__).resolve().parent
@@ -39,6 +40,13 @@ current = ET.Element('data-extraction-rules')
 for destination in ['cloud-backup', 'device-transfer']:
     exclude_data(ET.SubElement(current, destination))
 ET.ElementTree(current).write(xml / 'data_extraction_rules.xml')
+
+# Router reading needs Android 9 (API 28), so do not install on older versions.
+variables = here.parent / 'android/variables.gradle'
+settings, changed = re.subn(r'minSdkVersion\s*=\s*\d+', 'minSdkVersion = 28', variables.read_text())
+if changed != 1:
+    raise RuntimeError('Unexpected Android minSdkVersion setting')
+variables.write_text(settings)
 
 # Use a separate installation for the experimental HTTP reader, away from existing vaults.
 gradle = main.parents[1] / 'build.gradle'
