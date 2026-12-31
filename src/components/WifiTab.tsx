@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Copy, QrCode, Wifi } from 'lucide-react';
+import { Copy, QrCode } from 'lucide-react';
 import {
   COLORS,
   NeoButton,
@@ -8,26 +8,18 @@ import {
   NeoSwitch,
   SectionTitle,
 } from './NeoUI';
-import type { UnifiedStatus, WifiBand } from '../routerDrivers';
+type WifiBand = '2g' | '5g';
 import { generateWifiQrDataUrl } from '../qr';
 import type { TranslationKey } from '../strings';
 
 interface WifiTabProps {
-  status: UnifiedStatus | null;
-  supportsWifi: boolean;
-  busy: boolean;
   t: (key: TranslationKey, params?: Record<string, string | number>) => string;
-  onToggleWifi: (band: WifiBand, next: boolean) => void;
   onCopy: (value: string, label?: string) => void;
   onError: (msg: string) => void;
 }
 
 export function WifiTab({
-  status,
-  supportsWifi,
-  busy,
   t,
-  onToggleWifi,
   onCopy,
   onError,
 }: WifiTabProps) {
@@ -92,39 +84,9 @@ export function WifiTab({
 
   return (
     <div className="flex flex-col gap-3">
-      {supportsWifi && status ? (
-        <NeoCard bg={COLORS.YELLOW}>
-          <div className="flex flex-col gap-2.5">
-            <SectionTitle icon={<Wifi size={18} />} text={t('wifi_toggle_title')} bg={COLORS.MINT} />
-            <div className="flex items-center justify-between gap-3 py-1">
-              <span className="text-[14px] font-semibold text-[#14213d] flex-1">
-                {t('wifi_2g')}
-              </span>
-              <NeoSwitch
-                label={t('wifi_2g')}
-                checked={status.wifi_2g_enable}
-                disabled={busy}
-                onChange={(next) => onToggleWifi('2g', next)}
-              />
-            </div>
-            <div className="flex items-center justify-between gap-3 py-1">
-              <span className="text-[14px] font-semibold text-[#14213d] flex-1">
-                {t('wifi_5g')}
-              </span>
-              <NeoSwitch
-                label={t('wifi_5g')}
-                checked={status.wifi_5g_enable}
-                disabled={busy}
-                onChange={(next) => onToggleWifi('5g', next)}
-              />
-            </div>
-          </div>
-        </NeoCard>
-      ) : (
         <NeoCard bg={COLORS.YELLOW}>
           <p className="text-[13px] text-[#14213d] leading-relaxed">{t('wifi_unsupported')}</p>
         </NeoCard>
-      )}
 
       <NeoCard bg={COLORS.WHITE}>
         <div className="flex flex-col gap-3">

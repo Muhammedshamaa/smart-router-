@@ -6,6 +6,11 @@ import xml.etree.ElementTree as ET
 
 here = Path(__file__).resolve().parent
 main = here.parent / 'android/app/src/main'
+# Keep the Capacitor provider scoped to a dedicated private cache directory.
+paths = main / 'res/xml/file_paths.xml'
+paths.parent.mkdir(parents=True, exist_ok=True)
+paths.write_text('<paths><cache-path name="shared" path="smart-router-share/" /></paths>\n')
+
 package = main / 'java/com/muhammedshamaa/smartrouter/demo'
 for folder in (here, here.parent / 'network'):
     for source in folder.glob('*.java'):

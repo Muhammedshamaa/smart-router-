@@ -5,6 +5,9 @@ export function RouterPicker({ar,provider,id,change}:{ar:boolean;provider:Provid
   const access=profile(id).access;
   return <NeoCard bg={COLORS.WHITE} padding="p-4">
     <div className="grid gap-3 text-sm">
+      <p className="leading-relaxed">{ar
+        ? 'الفحص الأساسي متاح لكل الموديلات، ومنها راوترات WE. القراءة المتقدمة تجريبية لـ Archer VR600 V3 وبعض أجهزة Huawei HiLink فقط، حسب الإصدار.'
+        : 'All models, including WE routers, have basic checks. Advanced readings are experimental and limited to Archer VR600 V3 and select Huawei HiLink firmware.'}</p>
       <label className="font-bold">{ar?'مزوّد الخدمة · اختياري':'Internet provider'}
         <select className="neo-input block w-full mt-1 p-3" value={provider}
           onChange={e=>change(e.target.value as Provider,'generic')}>
@@ -13,7 +16,7 @@ export function RouterPicker({ar,provider,id,change}:{ar:boolean;provider:Provid
       </label>
       <label className="font-bold">{ar?'الموديل المكتوب على ملصق الراوتر':'Model on the router label'}
         <select className="neo-input block w-full mt-1 p-3" value={id} onChange={e=>change(provider,e.target.value)}>
-          {forProvider(provider).map(p=><option key={p.id} value={p.id}>{p.name||(ar?'راوتر آخر / غير معروف':'Other / unknown router')}{p.providers.includes(provider)?' · '+provider:''}</option>)}
+          {forProvider(provider).map(p=><option key={p.id} value={p.id}>{p.access==='basic'?(ar?'أساسي · ':'Basic · '):(ar?'تجريبي · ':'Experimental · ')}{p.name||(ar?'راوتر آخر / غير معروف':'Other / unknown router')}{p.providers.includes(provider)?' · '+provider:''}</option>)}
         </select>
       </label>
       <p role="status">{access==='basic'?(ar?'فحص الشبكة وقراءة بيانات الخط المتاحة عبر UPnP. إدارة الأجهزة غير مدعومة لهذا الموديل.':'Network checks and available UPnP statistics. No device management.'):

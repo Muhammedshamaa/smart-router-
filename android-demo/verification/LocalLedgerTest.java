@@ -10,6 +10,19 @@ import static org.junit.Assert.*;
 
 @RunWith(AndroidJUnit4.class)
 public class LocalLedgerTest {
+    @Test public void readerGraceIsBoundedAndRouteSpecific() {
+        assertTrue(ReaderActivity.canResume(59999L,true));
+        assertFalse(ReaderActivity.canResume(60000L,true));
+        assertFalse(ReaderActivity.canResume(1000L,false));
+        assertFalse(ReaderActivity.canResume(-1L,true));
+    }
+
+    @Test public void clipboardIsMarkedSensitive() {
+        android.content.ClipData clip = LocalNetworkPlugin.sensitiveClip("fixture");
+        assertTrue(clip.getDescription().getExtras().getBoolean("android.content.extra.IS_SENSITIVE"));
+        assertEquals("fixture",clip.getItemAt(0).getText().toString());
+    }
+
     @Test public void loginUsesFixedLocalPostAndEscapesFields() throws Exception {
         okhttp3.Request setup=VrTransport.localRequest("/cgi/getParm","");
         assertEquals("POST",setup.method());

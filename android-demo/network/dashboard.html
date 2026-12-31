@@ -229,6 +229,7 @@ function update(data){
   el('notice').textContent=data===null?t('في انتظار قراءة من الراوتر','Waiting for the router'):data && data.login?t('سجّل الدخول من صفحة الراوتر','Sign in on the router page'):
     active[0]?t('قراءة جدول استهلاك الأجهزة','Reading Traffic Monitor'):
     active[1]?t('قراءة بيانات الخط','Reading DSL status'):
+    data && data.unsupported===true?t('تنسيق الجدول في هذا الإصدار أو اللغة غير مدعوم. جرّب واجهة الراوتر بالإنجليزية ووضع PC.','Unsupported firmware or language layout. Try the English router interface in PC mode.'):
     t('لا يوجد جدول مدعوم مفتوح الآن','No supported table detected');
   display();
   if(!journal.hidden)renderJournal();

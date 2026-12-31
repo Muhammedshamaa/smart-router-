@@ -67,6 +67,7 @@ final class LocalLedger {
                 out.put("devices",devices);
                 out.put("keys",keys);
             }
+            if (src.optBoolean("unsupported")) out.put("unsupported",true);
             out.put("line",src.optJSONArray("line"));
             return out.toString();
         } catch (Exception malformed) { return "null"; }

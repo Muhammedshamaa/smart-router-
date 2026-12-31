@@ -9,8 +9,9 @@ const DB_KEY = 'smart_router_manager_db_v2';
 const DB_CORRUPT_BACKUP_KEY = 'smart_router_manager_db_v2.corrupt';
 export const VAULT_KEY = 'smart_router_manager_vault_v2';
 const VAULT_BACKUP_KEY = 'smart_router_manager_vault_v2.bak';
-const VAULT_MAGIC = 'SRV2W';
-const PBKDF2_ITERATIONS = 150_000;
+const LEGACY_MAGIC = 'SRV2W';
+const VAULT_MAGIC = 'SRV3W';
+const PBKDF2_ITERATIONS = 600_000;
 const SALT_LEN = 16;
 const NONCE_LEN = 12;
 
@@ -193,7 +194,7 @@ function base64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
 
 function isValidVaultPayload(raw: string): boolean {
   const parts = raw.trim().split(':');
-  if (parts.length !== 4 || parts[0] !== VAULT_MAGIC) return false;
+  if (parts.length !== 4 || ![VAULT_MAGIC, LEGACY_MAGIC].includes(parts[0])) return false;
   try {
     const salt = base64ToBytes(parts[1]);
     const nonce = base64ToBytes(parts[2]);
@@ -204,7 +205,7 @@ function isValidVaultPayload(raw: string): boolean {
   }
 }
 
-async function deriveKey(password: string, salt: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
+async function deriveKey(password: string, salt: Uint8Array<ArrayBuffer>, legacy = false): Promise<CryptoKey> {
   const enc = new TextEncoder();
   const baseKey = await crypto.subtle.importKey(
     'raw',
@@ -217,7 +218,7 @@ async function deriveKey(password: string, salt: Uint8Array<ArrayBuffer>): Promi
     {
       name: 'PBKDF2',
       salt,
-      iterations: PBKDF2_ITERATIONS,
+      iterations: legacy ? 150_000 : PBKDF2_ITERATIONS,
       hash: 'SHA-256',
     },
     baseKey,
@@ -263,10 +264,17 @@ async function commitVault(expected: string | null, next: string | null, active:
 export interface VaultSession {
   readonly salt: Uint8Array<ArrayBuffer>;
   readonly key: CryptoKey;
+  readonly legacyKey?: CryptoKey;
 }
 
 export async function vaultSession(password: string, snapshot: string | null): Promise<VaultSession> {
   if (snapshot !== null && !isValidVaultPayload(snapshot)) throw new VaultError('corrupt');
+  // Legacy keys are read-only. The first successful edit uses a fresh v3 key.
+  if (snapshot?.trim().startsWith(LEGACY_MAGIC + ':')) {
+    const legacyKey = await deriveKey(password, base64ToBytes(snapshot.split(':')[1]), true);
+    const salt = crypto.getRandomValues(new Uint8Array(SALT_LEN));
+    return {salt, key: await deriveKey(password, salt), legacyKey};
+  }
   const salt = snapshot === null
     ? crypto.getRandomValues(new Uint8Array(SALT_LEN))
     : base64ToBytes(snapshot.split(':')[1]);
@@ -311,7 +319,10 @@ async function decodeVault(raw: string | null, password: string | VaultSession):
 
   let plainBuffer: ArrayBuffer;
   try {
-    const key = typeof password === 'string' ? await deriveKey(password, salt) : password.key;
+    const legacy = parts[0] === LEGACY_MAGIC;
+    const key = typeof password === 'string' ? await deriveKey(password, salt, legacy)
+      : legacy ? password.legacyKey : password.key;
+    if (!key) throw new VaultError('corrupt');
     plainBuffer = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: nonce }, key, ct);
   } catch (err) {
     if (err instanceof DOMException && err.name === 'OperationError') {

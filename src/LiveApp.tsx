@@ -41,7 +41,12 @@ export default function LiveApp(){
   }
   async function copy(value:string,label=''){
     if(!window.confirm(t('clipboard_warning')))return;
-    try{await navigator.clipboard.writeText(value);tell(t('copied',{what:label}),'ok')}
+    try{
+      const bridge=androidNetwork();
+      if(bridge) await bridge.nativePromise('LocalNetwork','copySensitive',{value});
+      else await navigator.clipboard.writeText(value);
+      tell(t('copied',{what:label}),'ok');
+    }
     catch{tell(t('copy_failed'),'err')}
   }
   async function openJournal(){
@@ -79,7 +84,7 @@ export default function LiveApp(){
         <small className="text-center">Smart Router · 8 RC1</small>
       </>}
       {tab===1&&<>{vr&&<Compatibility t={t}/>}<LineComparison t={t}/></>}
-      {tab===2&&<WifiTab status={null} supportsWifi={false} busy={false} t={t} onToggleWifi={()=>{}} onCopy={copy} onError={s=>tell(s,'err')}/>}
+      {tab===2&&<WifiTab t={t} onCopy={copy} onError={s=>tell(s,'err')}/>}
       {tab===3&&<VaultTab t={t} onDirty={v=>{dirty.current=v}} onToast={tell} onCopy={copy}
         onRequestResetConfirm={fn=>{if(window.confirm(t('vault_reset_body')))fn()}}/>}
       <ToastBanner toast={toast}/>

@@ -69,7 +69,7 @@ public final class ReaderActivity extends Activity {
 
     private void scheduleNext() {
         page.removeCallbacks(sample);
-        if (closing || isFinishing()) return;
+        if (paused || closing || isFinishing()) return;
         long delay = RefreshPolicy.delay(refreshSeconds, dashboard.getVisibility() == View.VISIBLE);
         if (delay > 0) page.postDelayed(sample, delay);
         else if (!entered && dashboard.getVisibility() != View.VISIBLE) page.postDelayed(sample, 1700);
@@ -84,6 +84,7 @@ public final class ReaderActivity extends Activity {
     private void disconnect() {
         if (closing || disconnected) return;
         disconnected = true;
+        clearSession();
         Toast.makeText(this, ar ? "تغيرت الشبكة. أعد اختبار الاتصال." : "Network changed. Check your connection again.", Toast.LENGTH_LONG).show();
         finish();
     }
@@ -138,7 +139,7 @@ public final class ReaderActivity extends Activity {
     }
 
     private void shortcut(String target, int token, int tries, String visited) {
-        if (closing || isFinishing() || navigation != token) return;
+        if (paused || closing || isFinishing() || navigation != token) return;
         if (route() == null) { disconnect(); return; }
         if (!managing && (activeTable & ("traffic".equals(target) ? 1 : 2)) != 0) return;
         if (tries == 0) {
@@ -181,7 +182,7 @@ public final class ReaderActivity extends Activity {
 
     private final Runnable sample = new Runnable() {
         @Override public void run() {
-            if (closing || isFinishing()) return;
+            if (paused || closing || isFinishing()) return;
             if (route() == null) { disconnect(); return; }
             page.removeCallbacks(this);
             boolean probeOnly = dashboard.getVisibility() != View.VISIBLE;
@@ -520,24 +521,79 @@ public final class ReaderActivity extends Activity {
         }
     }
 
+    private static final long GRACE_MS = 60_000L;
+    private final android.os.Handler timer = new android.os.Handler(android.os.Looper.getMainLooper());
+    private boolean paused;
+    private long pausedAt;
+    private final Runnable expire = () -> {
+        if (paused && !closing) {
+            clearSession();
+            finish();
+        }
+    };
+
+    static boolean canResume(long elapsed, boolean sameRoute) {
+        return sameRoute && elapsed >= 0 && elapsed < GRACE_MS;
+    }
+
     @Override protected void onPause() {
+        paused = true;
+        pausedAt = android.os.SystemClock.elapsedRealtime();
+        navigation++;
+        sequence++;
+        busy = false;
+        if (page != null && !closing) {
+            page.removeCallbacks(sample);
+            page.onPause();
+            // This process is isolated from the app's main WebView.
+            page.pauseTimers();
+        }
+        if (dashboard != null) dashboard.onPause();
+        if (isFinishing() || page == null) {
+            clearSession();
+            finish();
+        } else if (!closing) timer.postDelayed(expire, GRACE_MS);
+        super.onPause();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (!paused || isFinishing() || closing) return;
+        timer.removeCallbacks(expire);
+        if (page == null || !canResume(android.os.SystemClock.elapsedRealtime() - pausedAt, route() != null)) {
+            clearSession();
+            finish();
+            return;
+        }
+        paused = false;
+        page.resumeTimers();
+        page.onResume();
+        dashboard.onResume();
+        refresh.setEnabled(true);
+        scheduleNext();
+    }
+
+    private void clearSession() {
+        timer.removeCallbacks(expire);
+        if (closing) return;
         closing = true;
         if (page != null) {
             page.removeCallbacks(sample);
             page.stopLoading();
-            page.onPause();
+            if (paused) page.resumeTimers();
             page.clearHistory();
             page.clearCache(true);
             CookieManager.getInstance().removeAllCookies(null);
             WebStorage.getInstance().deleteAllData();
         }
-        super.onPause();
-        finish();
     }
 
     @Override protected void onDestroy() {
-        closing = true;
-        if (listening) manager.unregisterNetworkCallback(observer);
+        clearSession();
+        if (listening) {
+            manager.unregisterNetworkCallback(observer);
+            manager.bindProcessToNetwork(null);
+        }
         if (dashboard != null) {
             if (dashboard.getParent() != null) ((android.view.ViewGroup)dashboard.getParent()).removeView(dashboard);
             dashboard.destroy();

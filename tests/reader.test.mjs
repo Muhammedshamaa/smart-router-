@@ -60,3 +60,13 @@ test('login probe still recognizes an admin menu without reading traffic',()=>{
   assert.ok(result.signedIn);
   assert.equal(result.devices.length,0);
 });
+
+test('alternate labels retain direction and unknown populated layouts are flagged',()=>{
+  assert.equal(read([header.slice(0,3).concat('Real-time Rate','TRAFFIC USAGE'),device]).devices.length,1);
+  const rate=['Current Rate (kbps)','10','40'];
+  assert.deepEqual(read([['','الرفع','التنزيل'],rate]).line,[[0,'10','40']]);
+  assert.equal(read([['','Download','Upload'],rate]).unsupported,true);
+  assert.equal(read([['new layout'],device]).unsupported,true);
+  assert.equal(read([header,['--','--','--','--','--']]).unsupported,false);
+  assert.equal(read([]).unsupported,false);
+});

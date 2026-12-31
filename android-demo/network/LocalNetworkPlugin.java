@@ -30,6 +30,30 @@ public class LocalNetworkPlugin extends Plugin {
     private volatile Socket pending;
     private volatile boolean paused;
 
+    static android.content.ClipData sensitiveClip(String value) {
+        android.content.ClipData clip = android.content.ClipData.newPlainText("Smart Router", value);
+        android.os.PersistableBundle extras = new android.os.PersistableBundle();
+        extras.putBoolean("android.content.extra.IS_SENSITIVE", true);
+        clip.getDescription().setExtras(extras);
+        return clip;
+    }
+
+    @PluginMethod
+    public void copySensitive(PluginCall call) {
+        String value = call.getString("value");
+        if (value == null || value.length() > 65536 || paused) {
+            call.reject("Copy unavailable");
+            return;
+        }
+        try {
+            getContext().getSystemService(android.content.ClipboardManager.class)
+                .setPrimaryClip(sensitiveClip(value));
+            call.resolve();
+        } catch (RuntimeException failure) {
+            call.reject("Copy unavailable");
+        }
+    }
+
     private ConnectivityManager manager() {
         return (ConnectivityManager) getContext().getSystemService(Context.CONNECTIVITY_SERVICE);
     }

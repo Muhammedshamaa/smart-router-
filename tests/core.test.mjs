@@ -111,22 +111,6 @@ test('speed validates the entire string, including Arabic digits', () => {
     assert.equal(vault.parseSpeed(input),n);
 });
 
-test('demo enforces the total download budget across devices', async () => {
-  const {createDemoDriver} = await import('../src/routerDrivers.ts');
-  const driver = createDemoDriver('tplink');
-  const mac = (await driver.getStatus()).devices[0].macaddr;
-  await driver.setDeviceBlock(mac,true);
-  for (const limit of [1, 2, 30, 1000]) {
-    await driver.setGlobalSpeed(limit);
-    for(let i=0; i<30; i++){
-      const sample = await driver.getDevicesTraffic();
-      assert.equal(sample[mac].down,0);
-      const total = Object.values(sample).reduce((s,d)=>s+d.down,0);
-      assert.ok(total>0 && total<=limit*125000);
-    }
-  }
-});
-
 // Created with c5dacd7 and synthetic fields, before the session changes.
 const legacy = 'SRV2W:U+YbKxO6fu4Qp4xr+qI0bw==:Qg6TGxutK0gC7CJ/:5XK85YAtt5DwRfxR27kL5jGD+JOd1V1fm2GtXjbtJsflq1v6U8ubnXwyiDCP/5wbsFbkyT6kdibnDEJGjRHLaOtuHMSQZ6+4NyDrSexRXj3VTeTLnXFsFO0=';
 
@@ -157,10 +141,14 @@ test('previous backup opens, edits and reopens without retaining the passphrase 
   await vault.importVaultBackup(legacy,'legacy-test-only',()=>true);
   const session = await vault.vaultSession('legacy-test-only',legacy);
   assert.equal(session.key.extractable,false);
-  assert.deepEqual(Object.keys(session).sort(),['key','salt']);
+  assert.deepEqual(Object.keys(session).sort(),['key','legacyKey','salt']);
+  assert.equal(session.legacyKey.extractable,false);
   const data = await vault.loadVault(session,legacy);
   assert.equal(data.notes,'نسخة قديمة');
   const updated = await vault.saveVault(session,{...data,notes:'edited'},legacy);
+  assert.match(updated,/^SRV3W:/);
+  assert.notEqual(updated.split(':')[1],legacy.split(':')[1]);
+  assert.equal((await vault.loadVault(session)).notes,'edited');
   assert.notEqual(updated.split(':')[2],legacy.split(':')[2]);
   assert.equal((await vault.loadVault('legacy-test-only')).notes,'edited');
   const nextSession = await vault.vaultSession('new-test-only',null);
@@ -173,4 +161,15 @@ test('an unrecognized existing vault is never presented as an empty slot', () =>
   records.set(vault.VAULT_KEY,'unknown-format');
   assert.notEqual(vault.vaultFormat(),'none');
   assert.equal(vault.exportVaultBackup(),null);
+});
+
+test('vault format accepts only known versions and never overwrites on failed migration',async()=>{
+  await vault.importVaultBackup(legacy,'legacy-test-only',()=>true);
+  await assert.rejects(vault.importVaultBackup(legacy.replace('SRV2W','SRV9W'),'legacy-test-only',()=>true),{code:'corrupt'});
+  await assert.rejects(vault.loadVault('bad-password'),{code:'wrong_password'});
+  assert.equal(vault.exportVaultBackup(),legacy);
+  const fresh=await vault.saveVault(password,original,legacy);
+  assert.match(fresh,/^SRV3W:/);
+  await assert.rejects(vault.importVaultBackup(fresh.replace('SRV3W','SRV2W'),password,()=>true),{code:'wrong_password'});
+  assert.equal(vault.exportVaultBackup(),fresh);
 });
