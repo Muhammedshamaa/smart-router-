@@ -15,10 +15,22 @@ final class GatewayReport {
     interface Link {
         String read(URI address,String action,String request) throws IOException;
     }
-    private static final String ROOT="urn:schemas-upnp-org:service:";
+    enum Protocol {
+        IGD("urn:schemas-upnp-org:"), TR064("urn:dslforum-org:");
+        final String prefix;
+        Protocol(String prefix){this.prefix=prefix;}
+        String target(){return prefix+"device:InternetGatewayDevice:1";}
+    }
+    static final class Restricted extends IOException {}
+    private final Protocol protocol;
+    private boolean restricted;
+
     private final String host;
     private final Link link;
-    GatewayReport(String host,Link link){this.host=host;this.link=link;}
+    GatewayReport(String host,Link link){this(host,link,Protocol.IGD);}
+    GatewayReport(String host,Link link,Protocol protocol){
+        this.host=host;this.link=link;this.protocol=protocol;
+    }
 
     URI local(URI address) throws IOException {
         if(!"http".equals(address.getScheme()) || !host.equals(address.getHost()) ||
@@ -63,26 +75,42 @@ final class GatewayReport {
     }
     private final Map<String,String> result=new LinkedHashMap<>();
     private void get(URI control,String type,String action,String... fields){
+        if(restricted)return;
         try {
             String envelope="<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" "+
                 "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:"+action+" xmlns:u=\""+type+"\"/></s:Body></s:Envelope>";
-            Element reply=first(xml(link.read(control,type+"#"+action,envelope)),action+"Response");
+            Element soap=xml(link.read(control,type+"#"+action,envelope));
+            if(!"Envelope".equals(soap.getLocalName()) ||
+                !"http://schemas.xmlsoap.org/soap/envelope/".equals(soap.getNamespaceURI()))return;
+            Element body=first(soap,"Body");
+            if(!soap.getNamespaceURI().equals(body.getNamespaceURI()))return;
+            Element reply=first(body,action+"Response");
+            if(reply.getParentNode()!=body)return;
             if(!type.equals(reply.getNamespaceURI()))return;
             for(String field:fields){
                 String value=child(reply,"New"+field);
-                if(field.equals("PhysicalLinkStatus") || field.equals("ConnectionStatus")){
+                if(protocol==Protocol.TR064 && value.isEmpty())value=child(reply,field);
+                if(field.equals("HardwareVersion") || field.equals("SoftwareVersion")){
+                    if(value.matches("[A-Za-z0-9 ._()+/-]{1,96}"))result.put(field,value);
+                }else if(field.equals("HostNumberOfEntries") || field.startsWith("TotalAssociations")){
+                    if(value.matches("[0-9]{1,5}") && Integer.parseInt(value)<=65535)result.put(field,value);
+                }else if(field.equals("PhysicalLinkStatus") || field.equals("ConnectionStatus")){
                     if(value.matches("Up|Down|Initializing|Unavailable|Connected|Disconnected|Connecting|Disconnecting|PendingDisconnect|Authenticating"))
                         result.put(field,value);
                 }else if(value.matches("[0-9]{1,15}"))result.put(field,value);
             }
+        } catch(Restricted denied){
+            restricted=true;
+            result.put("restricted","yes");
         } catch(IOException missing){ /* Unsupported readings stay absent. */ }
     }
     Map<String,String> read(URI description)throws IOException{
         result.clear();
+        restricted=false;
         Element root=xml(link.read(local(description),null,null));
         if(!"root".equals(root.getLocalName()))throw new IOException();
         Element device=first(root,"device");
-        if(!child(device,"deviceType").matches("urn:schemas-upnp-org:device:InternetGatewayDevice:[12]"))throw new IOException();
+        if(!child(device,"deviceType").matches(protocol.prefix+"device:InternetGatewayDevice:[12]"))throw new IOException();
         String model=child(device,"modelName");
         if(model.matches("[A-Za-z0-9 ._()+/-]{2,64}"))result.put("model",model);
         // Keep the advertised model number separate from firmware and serial.
@@ -95,15 +123,29 @@ final class GatewayReport {
         if(!hint.isEmpty())try{base=local(URI.create(hint.endsWith("/")?hint:hint+"/"));}catch(Exception invalid){throw new IOException();}
         NodeList services=device.getElementsByTagNameNS("*","service");
         Set<String> used=new HashSet<>();
+        Set<URI> wireless=new HashSet<>();
+        String kinds="WANCommonInterfaceConfig|WANIPConnection|WANPPPConnection|WANDSLInterfaceConfig";
+        if(protocol==Protocol.TR064)kinds+="|DeviceInfo|Hosts|WLANConfiguration";
         for(int i=0;i<Math.min(64,services.getLength());i++){
             Element svc=(Element)services.item(i);
             String type=child(svc,"serviceType"), path=child(svc,"controlURL");
-            if(!type.matches(ROOT+"(WANCommonInterfaceConfig|WANIPConnection|WANPPPConnection|WANDSLInterfaceConfig):[12]") || path.isEmpty())continue;
+            if(!type.matches(protocol.prefix+"service:("+kinds+"):[12]") || path.isEmpty())continue;
             URI target;
             try{target=local(base.resolve(path));}catch(Exception invalid){continue;}
             String kind=type.split(":")[3];
+            if("WLANConfiguration".equals(kind)){
+                if(wireless.size()>=4 || !wireless.add(target))continue;
+                get(target,type,"GetTotalAssociations","TotalAssociations");
+                String count=result.remove("TotalAssociations");
+                if(count!=null)result.put("wifi"+wireless.size(),count);
+                continue;
+            }
             if(!used.add(kind))continue;
             switch(kind){
+                case "DeviceInfo":
+                    get(target,type,"GetInfo","HardwareVersion","SoftwareVersion");break;
+                case "Hosts":
+                    get(target,type,"GetHostNumberOfEntries","HostNumberOfEntries");break;
                 case "WANCommonInterfaceConfig":
                     get(target,type,"GetCommonLinkProperties","PhysicalLinkStatus","Layer1UpstreamMaxBitRate","Layer1DownstreamMaxBitRate");
                     get(target,type,"GetTotalBytesReceived","TotalBytesReceived");

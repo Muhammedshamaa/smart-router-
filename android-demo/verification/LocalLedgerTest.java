@@ -84,7 +84,7 @@ public class LocalLedgerTest {
 
     @Test public void ledgerRoundTripAndIdentity() throws Exception {
         Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
-        assertTrue(context.getPackageName().endsWith(".engine90"));
+        assertTrue(context.getPackageName().endsWith(".engine92"));
         LocalLedger first=new LocalLedger(context);
         assertEquals("",first.transfer("load",""));
         String raw="{\"addresses\":[\"02AA00000001\",\"02AA00000002\"],\"devices\":[[],[]]}";

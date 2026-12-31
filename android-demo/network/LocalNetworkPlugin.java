@@ -96,7 +96,12 @@ public class LocalNetworkPlugin extends Plugin {
 
     private volatile HomeGateway homeGateway;
     @PluginMethod
-    public void homeReport(PluginCall call){
+    public void homeReport(PluginCall call){ readGateway(call,GatewayReport.Protocol.IGD); }
+
+    @PluginMethod
+    public void lineReport(PluginCall call){ readGateway(call,GatewayReport.Protocol.TR064); }
+
+    private void readGateway(PluginCall call,GatewayReport.Protocol protocol){
         if(paused || Build.VERSION.SDK_INT<28 || !checking.compareAndSet(false,true)){
             call.reject("Unavailable");return;
         }
@@ -106,9 +111,13 @@ public class LocalNetworkPlugin extends Plugin {
                 Snapshot route=snapshot();
                 if(paused || !route.matches(call))throw new IOException();
                 homeGateway=new HomeGateway(route.network,route.gateway,()->!paused && snapshot().matches(call));
-                java.util.Map<String,String> fields=homeGateway.report();
+                java.util.Map<String,String> fields=homeGateway.report(protocol);
                 for(java.util.Map.Entry<String,String> field:fields.entrySet())result.put(field.getKey(),field.getValue());
                 result.put("state",fields.isEmpty()?"unsupported":"ok");
+            }catch(GatewayReport.Restricted denied){
+                result.put("state","restricted");
+            }catch(java.net.SocketTimeoutException timeout){
+                result.put("state","timeout");
             }catch(Exception unavailable){
                 result.put("state","unsupported");
             }finally{

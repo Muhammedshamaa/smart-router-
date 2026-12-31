@@ -19,7 +19,7 @@ export function RouterPicker({ar,provider,id,change}:{ar:boolean;provider:Provid
           {forProvider(provider).map(p=><option key={p.id} value={p.id}>{p.access==='basic'?(ar?'أساسي · ':'Basic · '):(ar?'تجريبي · ':'Experimental · ')}{p.name||(ar?'راوتر آخر / غير معروف':'Other / unknown router')}{p.providers.includes(provider)?' · '+provider:''}</option>)}
         </select>
       </label>
-      <p role="status">{access==='basic'?(ar?'فحص الشبكة وقراءة بيانات الخط المتاحة عبر UPnP. إدارة الأجهزة غير مدعومة لهذا الموديل.':'Network checks and available UPnP statistics. No device management.'):
+      <p role="status">{access==='basic'?(ar?'فحص الشبكة وقراءة البيانات المتاحة عبر UPnP وTR-064. إدارة الأجهزة غير مدعومة لهذا الموديل.':'Network checks and available UPnP and TR-064 readings. No device management.'):
         access==='hilink'?(ar?'قراءة تجريبية بدون كلمة مرور. المتاح يختلف حسب إصدار الراوتر.':'Experimental password-free readings. Availability depends on firmware.'):
         (ar?'الاتصال المباشر تجريبي. قراءة الجداول متاحة عبر صفحة الراوتر.':'Experimental direct check. Tables available via the router page.')}</p>
     </div>

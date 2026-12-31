@@ -25,16 +25,17 @@ export function RouterEnginePanel({route,model,ar,choose,onConflict}:Props){
     try{return await session.run(method,ar)}
     finally{if(session===engine.current)setPending(false)}
   }
-  async function discover(){
-    setReading({state:'busy'});
+  async function discover(method:'homeReport'|'lineReport'){
+    const source=method==='homeReport'?'UPnP':'TR-064';
+    setReading({state:'busy',source});
     try{
-      const data=await run('homeReport') as Report;
+      const data=await run(method) as Report;
       if(data.state==='ok'){
         setReport(data);
         onConflict(capabilities(route,model,data).mismatch);
       }
-      setReading({...data,time:new Date().toLocaleTimeString(ar?'ar-EG':'en-GB')});
-    }catch{setReading({state:'changed'})}
+      setReading({...data,source,time:new Date().toLocaleTimeString(ar?'ar-EG':'en-GB')});
+    }catch{setReading({state:'changed',source})}
   }
   const features=[caps.wan&&(ar?'حالة الاتصال':'WAN'),caps.dsl&&(ar?'سرعة الخط':'DSL rates'),
     caps.counters&&(ar?'عدادات الشبكة':'Network counters')].filter(Boolean);

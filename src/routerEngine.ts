@@ -3,14 +3,14 @@ import {profiles,profile,liveAccess,hilinkGateways} from './routerProfiles.ts';
 
 export type Report = Record<string,string>;
 type Bridge = Parameters<typeof readNetwork>[0];
-type Method = 'homeReport'|'readHiLink'|'verifyHome';
+type Method = 'homeReport'|'lineReport'|'readHiLink'|'verifyHome';
 const normalize=(s:string)=>s.trim().toUpperCase().replace(/[ _-]+/g,'');
 const aliases=new Map<string,string>();
 for(const p of profiles){
-  if(!/^(ZTE |Huawei |TP-Link )/.test(p.name)||p.id==='hilink')continue;
-  const short=p.name.replace(/^(ZTE (ZXHN )?|Huawei (EchoLife )?|TP-Link (Archer )?)/,'');
+  if(!/^(ZTE |Huawei |TP-Link |Zyxel |TOTOLINK |D-Link |Nokia )/.test(p.name)||p.id==='hilink')continue;
+  const short=p.name.replace(/^(ZTE (ZXHN )?|Huawei (EchoLife )?|TP-Link (Archer )?|Zyxel |TOTOLINK |D-Link |Nokia )/,'');
   for(const label of [short,p.name,'Archer '+short,'ZXHN '+short]){
-    if(label.startsWith('Archer ')&&!p.name.startsWith('TP-Link'))continue;
+    if(label.startsWith('Archer ')&&!p.name.startsWith('TP-Link Archer '))continue;
     if(label.startsWith('ZXHN ')&&!p.name.startsWith('ZTE'))continue;
     aliases.set(normalize(label),p.id);
   }
@@ -24,6 +24,9 @@ aliases.set('ARCHERVR600(EU)V3','vr600v3');
 // revision from a generic VR600 name or from the provider.
 export function identify(report:Report){
   const names=[report.model,report.modelNumber].filter(Boolean).map(normalize);
+  const hw=normalize(report.HardwareVersion||'');
+  if(names.some(n=>/^(TPLINK)?(ARCHER)?VR600(\(EU\))?$/.test(n)) && /^V[0-9]+(\.0)?$/.test(hw))
+    names.push('VR600'+hw.replace(/\.0$/,''));
   if(names.length===2 && !/V[0-9]+(\.0)?$/.test(names[0]) && /^V[0-9]+(\.0)?$/.test(names[1])){
     names.push(names[0]+names[1].replace(/\.0$/,''));
   }
@@ -34,8 +37,8 @@ export function identify(report:Report){
   const vendor=['HUAWEI','ZTE','TPLINK'].find(v=>maker.startsWith(v));
   const vr=names.filter(n=>/^(TPLINK)?(ARCHER)?VR600/.test(n));
   const revision=normalize(report.modelNumber||'');
-  const wrongVr=(vr.length>0 && /^V[0-9]/.test(revision) && !/^V3(\.0)?$/.test(revision)) || vr.some(n=>!/^(TPLINK)?(ARCHER)?VR600(\(EU\))?(V3(\.0)?)?$/.test(n));
-  const conflict=matches.size>1 || !!(vendor&&id&&!normalize(profile(id).name).startsWith(vendor))
+  const wrongVr=(vr.length>0 && /^V[0-9]/.test(hw) && !/^V3(\.0)?$/.test(hw)) || (vr.length>0 && /^V[0-9]/.test(revision) && !/^V3(\.0)?$/.test(revision)) || vr.some(n=>!/^(TPLINK)?(ARCHER)?VR600(\(EU\))?(V3(\.0)?)?$/.test(n));
+  const conflict=report.conflictingIdentity==='yes' || matches.size>1 || !!(vendor&&id&&!normalize(profile(id).name).startsWith(vendor))
     || wrongVr || (vr.length>0 && !!id && id!=='vr600v3');
   return {id:conflict?undefined:id,conflict,vendor,vr:vr.length>0};
 }
@@ -69,7 +72,7 @@ export function routerSession(bridge:Bridge,route:Route,model:string){
   async function run(method:Method,ar:boolean):Promise<unknown>{
     if(closed||pending)throw Error('unavailable');
     const caps=capabilities(route,model,report);
-    if(!(method==='homeReport'&&caps.upnp || method==='verifyHome'&&caps.access==='vr600v3' ||
+    if(!((method==='homeReport'||method==='lineReport')&&caps.upnp || method==='verifyHome'&&caps.access==='vr600v3' ||
         method==='readHiLink'&&caps.access==='hilink'))throw Error('unsupported');
     pending=true;
     try{
@@ -79,7 +82,22 @@ export function routerSession(bridge:Bridge,route:Route,model:string){
       const data=await bridge.nativePromise('LocalNetwork',method,args);
       if(!await current())throw Error('changed');
       if(!data||typeof data!=='object'||!('state' in data)||typeof data.state!=='string')throw Error('invalid');
-      if(method==='homeReport'&&data.state==='ok')report=data as Report;
+      if((method==='homeReport'||method==='lineReport')&&data.state==='ok'){
+        const previous=identify(report);
+        const next=identify(data as Report);
+        // Keep identity evidence only. Never carry counters into a different reading.
+        const merged:Report={...data as Report};
+        for(const key of ['model','manufacturer','modelNumber','HardwareVersion'])
+          if(!merged[key] && report[key])merged[key]=report[key];
+        if(previous.conflict || next.conflict || (previous.id&&next.id&&previous.id!==next.id)
+           || (previous.vendor&&next.vendor&&previous.vendor!==next.vendor)
+           || (previous.vr&&next.id&&next.id!=='vr600v3')
+           || (next.vr&&previous.id&&previous.id!=='vr600v3'))
+          merged.conflictingIdentity='yes';
+        if(previous.id&&!next.id&&!identify(merged).id)merged.model=report.model||report.modelNumber;
+        report=merged;
+        return report;
+      }
       return data;
     }finally{pending=false}
   }

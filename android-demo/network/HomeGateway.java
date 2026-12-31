@@ -42,6 +42,7 @@ final class HomeGateway {
         Request r=b.build();
         if(!target.getHostAddress().equals(r.url().host()))throw new IOException();
         try(Response res=http.newCall(r).execute()){
+            if(res.code()==401 || res.code()==403)throw new GatewayReport.Restricted();
             if(res.code()!=200 || res.body()==null)throw new IOException();
             InputStream in=res.body().byteStream();
             ByteArrayOutputStream out=new ByteArrayOutputStream();
@@ -54,16 +55,16 @@ final class HomeGateway {
             return new String(out.toByteArray(),UTF_8);
         }
     }
-    Map<String,String> report()throws IOException{
+    Map<String,String> report(GatewayReport.Protocol protocol)throws IOException{
         String host=target.getHostAddress();
-        GatewayReport parser=new GatewayReport(host,this::read);
+        GatewayReport parser=new GatewayReport(host,this::read,protocol);
         URI description;
         try(DatagramSocket socket=new DatagramSocket()){
             discovery=socket;
             network.bindSocket(socket);
             socket.setSoTimeout(3200);
             String query="M-SEARCH * HTTP/1.1\r\nHOST: "+host+":1900\r\nMAN: \"ssdp:discover\"\r\n"+
-                "ST: urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\nMX: 2\r\n\r\n";
+                "ST: "+protocol.target()+"\r\nMX: 2\r\n\r\n";
             byte[] data=query.getBytes(UTF_8);
             ensure();
             socket.send(new DatagramPacket(data,data.length,target,1900));

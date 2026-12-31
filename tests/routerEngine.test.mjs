@@ -59,3 +59,31 @@ test('single explicit native request without password or automatic retries',asyn
   await assert.rejects(f.session.run('verifyHome',true),/changed/);
   assert.equal(f.calls.length,1);
 });
+test('TR-064 reads use only the current route and never send credentials',async()=>{
+  const f=fixture('h188a',()=>({state:'restricted'}));
+  assert.equal((await f.session.run('lineReport',true)).state,'restricted');
+  assert.deepEqual(f.calls,[{method:'lineReport',args:{phone:route.phone,networkId:route.networkId,gateway:route.gateway}}]);
+});
+test('two protocols can complement identity without copying old traffic counts',async()=>{
+  const f=fixture('generic',method=>method==='homeReport'?{state:'ok',model:'Archer VR600',TotalBytesReceived:'122'}:
+    {state:'ok',HardwareVersion:'V3.0',SoftwareVersion:'2.4',wifi1:'0'});
+  await f.session.run('homeReport',false);
+  const result=await f.session.run('lineReport',false);
+  assert.equal(result.TotalBytesReceived,undefined);
+  assert.equal(result.wifi1,'0');
+  assert.equal(capabilities(route,'generic',result).suggestion,'vr600v3');
+  await assert.rejects(f.session.run('verifyHome',false),/unsupported/);
+});
+test('cross-protocol disagreement stays blocked after another read',async()=>{
+  const f=fixture('vr600v3',method=>({state:'ok',model:method==='homeReport'?'VR600 V3':'DG8045'}));
+  for(const method of ['homeReport','lineReport','homeReport'])await f.session.run(method,true);
+  await assert.rejects(f.session.run('verifyHome',true),/unsupported/);
+});
+test('catalog expansion never enables admin sign-in on basic models',()=>{
+  for(const name of ['VR900','TD-W9960','TD-W8968','VN020F3','VMG3625','ND300','D-Link DSL-224']){
+    const id=identify({model:name}).id;
+    assert.ok(id,name);
+    assert.equal(capabilities(route,id,{}).access,'basic');
+  }
+  assert.equal(identify({model:'Archer VR600',HardwareVersion:'V2'}).conflict,true);
+});
