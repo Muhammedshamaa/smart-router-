@@ -32,7 +32,7 @@ adb shell wm dismiss-keyguard || true
 adb install Smart-Router-8-debug-testing-only.apk
 adb install app-debug-androidTest.apk
 adb shell am instrument -w -e class com.muhammedshamaa.smartrouter.demo.LocalLedgerTest com.muhammedshamaa.smartrouter.demo.multi80.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/results"
-grep -q "OK (5 tests)" "$RUNNER_TEMP/results"
+grep -q "OK (7 tests)" "$RUNNER_TEMP/results"
 adb shell am start -W -n com.muhammedshamaa.smartrouter.demo.multi80/com.muhammedshamaa.smartrouter.demo.MainActivity
 sleep 8
 adb shell pidof com.muhammedshamaa.smartrouter.demo.multi80

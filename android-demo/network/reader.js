@@ -27,8 +27,13 @@
   collect(document, 0);
   if (login) return {login:true};
   const devices = [], line = [], addresses = [];
-  const traffic = rows.some(r => r.includes('Traffic Usage') && r.some(c => /^Real Time-?Rate$/i.test(c)));
-  const dsl = rows.some(r => r[r.length-2] === 'Upstream' && r[r.length-1] === 'Downstream');
+  const norm = value => (value || '').toLowerCase().replace(/[\s_-]+/g,'');
+  // Preserve known column order. Never infer direction from numeric values.
+  const traffic = rows.some(r => r.length===5 &&
+    ['trafficusage','datausage','استهلاكالبيانات'].includes(norm(r[4])) &&
+    ['realtimerate','السرعةاللحظية'].includes(norm(r[3])));
+  const dsl = rows.some(r => ['upstream/downstream','upload/download','الرفع/التنزيل']
+    .includes(r.slice(-2).map(norm).join('/')));
   const metrics = ['Current Rate (kbps)','Max Rate (kbps)','SNR Margin (dB)','Line Attenuation (dB)','Errors (pkts)'];
   for (const row of rows) {
     const [band,name,,rates,usage] = row;
@@ -43,7 +48,7 @@
       }
     }
     const [metric,up,down] = row.slice(-3);
-    const id = metrics.findIndex(m => m.toLowerCase() === (metric || '').toLowerCase());
+    const id = metrics.findIndex(m => norm(m) === norm(metric));
     if (dsl && id >= 0 && !line.some(r => r[0] === id)
         && [up,down].every(v => /^-?\d{1,12}(?:\.\d{1,8})?$/.test(v))) line.push([id,up,down]);
   }
@@ -51,5 +56,11 @@
   const signedIn = (menu.has('advanced') && (logout || menu.has('basic') || menu.has('quicksetup'))) ||
     (logout && (menu.has('networkmap') || menu.has('systemtools'))) ||
     (menu.has('basic') && menu.has('networkmap') && menu.has('quicksetup'));
-  return {devices,line,signedIn,addresses};
+  // A populated but unfamiliar traffic/DSL layout is different from a loading page.
+  const candidate = rows.some(r =>
+    (r.length >= 4 && r.some(c => /B\/s/i.test(c)) && r.some(c => /[↑↓]|^(2\.4G|5G|LAN|Ethernet)$/i.test(c))) ||
+    (r.length >= 3 && /\b(?:kbps|db|snr)\b/i.test(r[r.length-3]) &&
+      r.slice(-2).every(c => /^-?\d+(?:\.\d+)?$/.test(c))));
+  const unsupported = !devices.length && !line.length && candidate;
+  return {devices,line,signedIn,addresses,unsupported};
 })()

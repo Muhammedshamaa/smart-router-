@@ -107,3 +107,13 @@ test('manual ISP usage is separate, survives reopening and expires at renewal',(
   run("book.providerReading.cycle='2020-03-01';renderJournal()");
   assert.doesNotMatch(nodes.journal.textContent,/49\.500 GB/);
 });
+
+test('unsupported table is distinct from loading or signed out',()=>{
+  const {nodes,send}=setup();
+  send({unsupported:true});
+  assert.match(nodes.notice.textContent,/غير مدعوم/);
+  send(null);
+  assert.doesNotMatch(nodes.notice.textContent,/غير مدعوم/);
+  send({login:true});
+  assert.match(nodes.notice.textContent,/الدخول/);
+});
