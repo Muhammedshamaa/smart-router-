@@ -30,3 +30,10 @@ test('traffic monitor shortcut works with a mixed-case menu without logout',()=>
   assert.equal(m.go('traffic'),'done');
   assert.deepEqual(m.clicks,['TRAFFIC   Monitor']);
 });
+test('control shortcuts require a navigation context and never click actual controls',()=>{
+ for (const target of ['access','priority']){
+   const m=menu(['Access Control','QoS','Save','Block','Delete','Apply']);
+   m.go(target);
+   assert.deepEqual(m.clicks,[]);
+ }
+});

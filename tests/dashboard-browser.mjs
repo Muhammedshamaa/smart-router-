@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import assert from 'node:assert/strict';
 
-const source=readFileSync('android-demo/network/dashboard.html','utf8');
+const source=readFileSync('android-demo/network/dashboard.html','utf8').replace('// EXTENSIONS',()=>['usage','journal'].map(n=>readFileSync('android-demo/network/'+n+'.js','utf8')).join('\n'));
 for(const lang of ['ar','en']){
   const data={devices:[['هاتف','5G','1KB/s','256B/s','12.5M'],['<img src=x>','2.4G','0B/s','100B/s','15K']]};
   const encoded=Buffer.from(JSON.stringify(data)).toString('base64');
@@ -48,3 +48,21 @@ const testPage=join(tmpdir(),'router-navigation.html');
 writeFileSync(testPage,html);
 const navResult=execFileSync('google-chrome',['--headless','--disable-gpu','--no-sandbox','--dump-dom','file://'+testPage],{encoding:'utf8',timeout:30000});
 assert.ok(navResult.includes('<title>shortcut-pass</title>'),'Menu without logout text');
+const toolsPage=join(tmpdir(),'router-journal.html');
+const verify=`<script>
+  const key='X'.repeat(22);
+  let stored='';
+  window.prompt=(op,data)=>{if(op==='load')return stored;stored=data;return 'ok'};
+  const scan=usage=>update({devices:[['Phone','5G','0B/s','0B/s',usage]],keys:[key]});
+  scan('10M');enable();document.querySelector('#modal button:last-child').click();
+  scan('12M');
+  el('historyBtn').click();
+  const ok=recording && el('journal').textContent.includes('2.000 MB');
+  el('theme').click();
+  update({login:true});
+  const clean=!recording && !Object.keys(book.days).length && el('journal').hidden;
+  if(ok && clean && JSON.parse(stored).version===1)document.title='history-pass';
+</script>`;
+writeFileSync(toolsPage,source.replace('</body>',verify+'</body>'));
+const toolsResult=execFileSync('google-chrome',['--headless','--disable-gpu','--no-sandbox','--window-size=360,800','--dump-dom','file://'+toolsPage],{encoding:'utf8',timeout:30000});
+assert.ok(toolsResult.includes('<title>history-pass</title>'),'Encrypted storage handoff, deltas and logout');

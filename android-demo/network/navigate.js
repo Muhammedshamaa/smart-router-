@@ -1,6 +1,6 @@
 // One user-requested, read-only menu step. Never follow external or arbitrary URLs.
 ((target, visited = "") => {
-  if (target !== 'traffic' && target !== 'dsl') return 'stop';
+  if (target !== 'traffic' && target !== 'dsl' && target !== 'access' && target !== 'priority') return 'stop';
   const visible = n => n.getClientRects().length && getComputedStyle(n).visibility !== 'hidden';
   const docs = [document];
   for (let i=0;i<docs.length && docs.length<12;i++) {
@@ -10,7 +10,8 @@
     }
   }
   const candidates = new Map();
-  const path = target === 'dsl' ? ['status','advanced'] : ['traffic monitor','system tools','advanced'];
+  const path = {dsl:['status','advanced'],traffic:['traffic monitor','system tools','advanced'],
+    access:['access control','security','advanced'], priority:['qos','advanced']}[target];
   for (const doc of docs) {
     if (Array.from(doc.querySelectorAll('input[type=password]')).some(visible)) return 'stop';
     const controls='a,button,[role=tab],[role=menuitem],[role=button]';
@@ -19,6 +20,9 @@
       const name=(el.innerText || el.getAttribute('aria-label') || el.title || '').trim().replace(/\s+/g,' ').toLowerCase();
       if (!path.includes(name)) continue;
       const node=el.closest(controls) || el;
+      if ((target==='access'||target==='priority') &&
+          (!node.closest('nav,[role=navigation],[id*=menu i],[class*=menu i],[id*=tab i],[class*=tab i],li') ||
+          node.closest('table,form,[role=switch],[role=checkbox]'))) continue;
       if (node.closest('form,[role=dialog],dialog,[contenteditable=true]') || node.hasAttribute('download') ||
           node.hasAttribute('target') || node.hasAttribute('disabled') || node.getAttribute('aria-disabled')==='true') continue;
       if (node !== el && node.innerText.trim().replace(/\s+/g,' ').toLowerCase() !== name) continue;
@@ -35,7 +39,7 @@
     if(!found.length) continue;
     if(found.length!==1) return 'stop';
     const node=found[0];
-    const step=label==='advanced'?'Advanced':'System Tools';
+    const step=label==='advanced'?'Advanced':label==='security'?'Security':'System Tools';
     if ((label!==path[0] && visited.includes(step)) || node.matches('.active,.selected,[aria-selected=true],[aria-expanded=true]')) return 'wait';
     node.click();
     return label===path[0]?'done':step;

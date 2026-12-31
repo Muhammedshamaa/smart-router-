@@ -27,6 +27,7 @@ public final class ReaderActivity extends Activity {
     private TextView status;
     private String diagnostic = "";
     private WebView dashboard;
+    private LocalLedger ledger;
     private boolean ready;
     private boolean busy;
     private String reader;
@@ -101,7 +102,7 @@ public final class ReaderActivity extends Activity {
             }
             if (data.optJSONArray("devices") != null && data.getJSONArray("devices").length() > 0) activeTable |= 1;
             if (data.optJSONArray("line") != null && data.getJSONArray("line").length() > 0) activeTable |= 2;
-            if (!entered && (activeTable != 0 || data.optBoolean("signedIn"))) {
+            if (!managing && !entered && (activeTable != 0 || data.optBoolean("signedIn"))) {
                 entered = true;
                 if (dashboard.getVisibility() != View.VISIBLE) {
                     openingFromSample = true;
@@ -112,11 +113,39 @@ public final class ReaderActivity extends Activity {
         } catch (org.json.JSONException ignored) { /* Not a recognized table. */ }
     }
 
+    private boolean managing;
+    private void manage(String target) {
+        String phone = getIntent().getStringExtra("phone");
+        String help = "access".equals(target)
+                ? (ar ? "الحظر وفك الحظر من Access Control. لا تحظر هاتف الإدارة. تجنب تغيير وضع القائمة." :
+                        "Use Access Control to block or unblock. Do not block this phone or change the list mode.")
+                : (ar ? "حدّد أولوية الجهاز من QoS. الأولوية لا تضمن حد سرعة ثابتًا." :
+                        "Choose device priority in QoS. Priority does not guarantee a fixed cap.");
+        AlertDialog dialog = new AlertDialog.Builder(this)
+            .setTitle(ar ? "إعدادات الراوتر الفعلية" : "Live router settings")
+            .setMessage(help + "\n" + (ar ? "عنوان هاتفك · " : "Your phone · ") + phone +
+                (ar ? "\nطابق الجهاز قبل أي تغيير. التطبيق يفتح القائمة فقط." : "\nVerify the target. The app only opens the menu."))
+            .setNegativeButton(android.R.string.cancel,null)
+            .setPositiveButton(ar ? "فتح القائمة" : "Open menu",(d,i)->{
+                if (closing || route()==null) return;
+                if (dashboard.getVisibility()==View.VISIBLE) toggle.performClick();
+                managing=true;
+                status.setText((ar ? "هاتف الإدارة · " : "Admin phone · ") + phone);
+                shortcut(target,++navigation,6,"");
+            }).create();
+        dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.show();
+    }
+
     private void shortcut(String target, int token, int tries, String visited) {
         if (closing || isFinishing() || navigation != token) return;
         if (route() == null) { disconnect(); return; }
-        if ((activeTable & ("traffic".equals(target) ? 1 : 2)) != 0) return;
+        if (!managing && (activeTable & ("traffic".equals(target) ? 1 : 2)) != 0) return;
         if (tries == 0) {
+            if (managing) {
+                status.setText("access".equals(target) ? "Advanced › Security › Access Control" : "Advanced › QoS");
+                return;
+            }
             if (dashboard.getVisibility() == View.VISIBLE) toggle.performClick();
             String reason = visited.contains("done") ? "TABLE" : visited.contains("System Tools") ? "TOOLS" :
                 visited.contains("Advanced") ? "ADV" : "MENU";
@@ -130,7 +159,8 @@ public final class ReaderActivity extends Activity {
         page.evaluateJavascript(script, value -> {
             if (closing || navigation != token) return;
             String step = value == null ? "" : value.replace("\"", "");
-            boolean ok = "Advanced".equals(step) || "System Tools".equals(step) || "done".equals(step);
+            if (managing && "done".equals(step)) return;
+            boolean ok = "Security".equals(step) || "Advanced".equals(step) || "System Tools".equals(step) || "done".equals(step);
             String next = ok ? visited + "|" + step : visited;
             int left = ok || "wait".equals(step) ? tries - 1 : 0;
             requestSample();
@@ -144,6 +174,7 @@ public final class ReaderActivity extends Activity {
         if (!ready || closing) return;
         // Never evaluate the router response as code in the offline dashboard.
         if (raw == null || raw.length() > 64000) raw = "null";
+        raw = ledger.snapshot(raw);
         String encoded = Base64.encodeToString(raw.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
         dashboard.evaluateJavascript("receive('" + encoded + "')", null);
     }
@@ -211,7 +242,7 @@ public final class ReaderActivity extends Activity {
 
             if (diagnostic.contains(" · " + code) || diagnostic.length() > 32) return;
             diagnostic += " · " + code;
-            status.setText(ar ? "V5.5.2 · اضغط لتفاصيل تحميل الصفحة" : "V5.5.2 · Tap for page diagnostics");
+
         });
     }
 
@@ -307,20 +338,27 @@ public final class ReaderActivity extends Activity {
         ar = getIntent().getBooleanExtra("arabic", true);
         manager = getSystemService(ConnectivityManager.class);
         try {
-            LocalNetworkPlugin.Snapshot current = route();
-            if (current == null || !manager.bindProcessToNetwork(current.network)) { finish(); return; }
-            manager.registerDefaultNetworkCallback(observer);
-            listening = true;
             if (!configured) {
                 WebView.setDataDirectorySuffix("router");
                 configured = true;
             }
             WebView.setWebContentsDebuggingEnabled(false);
+            ledger = new LocalLedger(this);
+            String html = asset("dashboard.html").replace("<html>", ar ? "<html lang='ar'>" : "<html lang='en'>");
+            if (getIntent().getBooleanExtra("journalOnly", false)) {
+                createDashboard(true);
+                setContentView(dashboard);
+                loadDashboard(html);
+                return;
+            }
+            LocalNetworkPlugin.Snapshot current = route();
+            if (current == null || !manager.bindProcessToNetwork(current.network)) { finish(); return; }
+            manager.registerDefaultNetworkCallback(observer);
+            listening = true;
             String parser = asset("reader.js");
             reader = "((sessionOnly) => (" + parser + "))(false)";
             loginProbe = "((sessionOnly) => (" + parser + "))(true)";
             navigate = asset("navigate.js").trim();
-            String html = asset("dashboard.html").replace("<html>", ar ? "<html lang='ar'>" : "<html lang='en'>");
             page = new WebView(this);
             page.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
             page.setSaveEnabled(false);
@@ -352,6 +390,7 @@ public final class ReaderActivity extends Activity {
             read.setAllCaps(false);
             read.setOnClickListener(v -> {
                 navigation++;
+                managing=false;
                 boolean open = dashboard.getVisibility() != View.VISIBLE;
                 dashboard.setVisibility(open ? View.VISIBLE : View.GONE);
                 refreshBar.setVisibility(open ? View.VISIBLE : View.GONE);
@@ -397,44 +436,17 @@ public final class ReaderActivity extends Activity {
             root.addView(refreshBar);
             status = new TextView(this);
             status.setPadding(24, 0, 24, 0);
-            status.setText(ar ? "V5.5.2 · اختر فترة التحديث من لوحة المتابعة" : "V5.5.2 · Choose refresh interval in Dashboard");
-            status.setOnClickListener(v -> {
-                if (!diagnostic.isEmpty()) Toast.makeText(this, diagnostic, Toast.LENGTH_LONG).show();
-            });
+            status.setText(ar ? "6 RC1 · اختر فترة التحديث من لوحة المتابعة" : "6 RC1 · Choose refresh interval in Dashboard");
+
             root.addView(status);
             FrameLayout panes = new FrameLayout(this);
             panes.addView(page);
-            dashboard = new WebView(this);
-            dashboard.setSaveEnabled(false);
-            WebSettings local = dashboard.getSettings();
-            local.setBlockNetworkLoads(true);
-            local.setAllowFileAccess(false);
-            local.setAllowContentAccess(false);
-            local.setJavaScriptEnabled(true);
-            dashboard.setWebViewClient(new WebViewClient() {
-                @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                    String url = request.getUrl().toString();
-                    if (request.isForMainFrame() && request.hasGesture() &&
-                            ("router55://traffic".equals(url) || "router55://dsl".equals(url))) {
-                        Toast.makeText(ReaderActivity.this, ar ? "جارٍ فتح الجدول…" : "Opening table…", Toast.LENGTH_SHORT).show();
-                        shortcut(url.endsWith("traffic") ? "traffic" : "dsl", ++navigation, 9, "");
-                    }
-                    return true;
-                }
-                @Override public void onPageFinished(WebView view, String url) {
-                    if (!closing) {
-                        ready = true;
-                        page.removeCallbacks(sample);
-                        page.post(sample);
-                    }
-                }
-            });
+            createDashboard(false);
             dashboard.setVisibility(View.GONE);
             panes.addView(dashboard);
             root.addView(panes,new LinearLayout.LayoutParams(-1,0,1));
             setContentView(root);
-            dashboard.loadData(Base64.encodeToString(html.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP),
-                    "text/html", "base64");
+            loadDashboard(html);
             CookieManager.getInstance().removeAllCookies(done -> {
                 if (!closing && route() != null) page.loadUrl(ROOT);
                 else finish();
@@ -443,6 +455,60 @@ public final class ReaderActivity extends Activity {
             Toast.makeText(this, ar ? "تعذر فتح لوحة المتابعة" : "Dashboard unavailable", Toast.LENGTH_LONG).show();
             finish();
         }
+    }
+
+    private void createDashboard(boolean journalOnly) {
+        dashboard = new WebView(this);
+        dashboard.setSaveEnabled(false);
+        WebSettings local = dashboard.getSettings();
+        local.setBlockNetworkLoads(true);
+        local.setAllowFileAccess(false);
+        local.setAllowContentAccess(false);
+        local.setJavaScriptEnabled(true);
+        // This isolated, network-disabled view loads packaged HTML only.
+        // No persistence handler is registered on the router WebView.
+        dashboard.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onJsPrompt(WebView view, String url, String operation, String payload, JsPromptResult result) {
+                if (view != dashboard || closing || !ready || (!journalOnly && route()==null) ||
+                        !("save".equals(operation) || "load".equals(operation) || "clear".equals(operation))) {
+                    result.cancel();
+                } else result.confirm(ledger.transfer(operation,payload));
+                return true;
+            }
+        });
+        dashboard.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                if (journalOnly) return true;
+                String url = request.getUrl().toString();
+                if(request.isForMainFrame() && request.hasGesture() && entered &&
+                        ("router55://access".equals(url) || "router55://priority".equals(url))) {
+                    manage(url.endsWith("access") ? "access" : "priority");
+                    return true;
+                }
+                if (request.isForMainFrame() && request.hasGesture() &&
+                        ("router55://traffic".equals(url) || "router55://dsl".equals(url))) {
+                    Toast.makeText(ReaderActivity.this, ar ? "جارٍ فتح الجدول…" : "Opening table…", Toast.LENGTH_SHORT).show();
+                    shortcut(url.endsWith("traffic") ? "traffic" : "dsl", ++navigation, 9, "");
+                }
+                return true;
+            }
+            @Override public void onPageFinished(WebView view, String url) {
+                if (!closing) {
+                    ready = true;
+                    if (journalOnly) {
+                        dashboard.evaluateJavascript("openLocalJournal()", null);
+                        return;
+                    }
+                    page.removeCallbacks(sample);
+                    page.post(sample);
+                }
+            }
+        });
+    }
+
+    private void loadDashboard(String html) {
+        dashboard.loadData(Base64.encodeToString(html.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP),
+                "text/html", "base64");
     }
 
     private String asset(String name) throws IOException {

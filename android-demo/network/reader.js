@@ -7,9 +7,9 @@
   function collect(doc, depth) {
     if (Array.from(doc.querySelectorAll('input[type=password]')).some(c => c.getClientRects().length)) login = true;
     for (const node of doc.querySelectorAll('a,button,[role=tab],[role=menuitem],li,span,div,td,[title],[aria-label]')) {
-      if (checkLoginOnly && (node.closest?.('tbody') || node.querySelector?.('table')) && !node.closest?.('nav,[role=tab],[role=menuitem],[id*=menu i]')) continue;
+      if (checkLoginOnly && ((node.closest && node.closest('tbody')) || (node.querySelector && node.querySelector('table'))) && !(node.closest && node.closest('nav,[role=tab],[role=menuitem],[id*=menu i]'))) continue;
       if (!node.getClientRects().length || node.childElementCount>5) continue;
-      for (const text of [node.innerText,node.title,node.getAttribute?.('aria-label'),node.id]) {
+      for (const text of [node.innerText,node.title,node.getAttribute && node.getAttribute('aria-label'),node.id]) {
         const label=(text||'').trim().toLowerCase().replace(/[\s_-]+/g,'');
         if (/^(advanced|basic|quicksetup|networkmap|systemtools|trafficmonitor|logout|signout|logoutbtn|btnlogout)$/.test(label)) menu.add(label);
       }
@@ -26,7 +26,7 @@
   }
   collect(document, 0);
   if (login) return {login:true};
-  const devices = [], line = [];
+  const devices = [], line = [], addresses = [];
   const traffic = rows.some(r => r.includes('Traffic Usage') && r.some(c => /^Real Time-?Rate$/i.test(c)));
   const dsl = rows.some(r => r[r.length-2] === 'Upstream' && r[r.length-1] === 'Downstream');
   const metrics = ['Current Rate (kbps)','Max Rate (kbps)','SNR Margin (dB)','Line Attenuation (dB)','Errors (pkts)'];
@@ -37,6 +37,8 @@
       const match = /^(\d+(?:\.\d+)?\s*[KMGT]?B\/s)\s*↑\s*(\d+(?:\.\d+)?\s*[KMGT]?B\/s)\s*↓$/i.exec(rates);
       if (match && rates.length < 64) {
         const label = name.replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g,'').slice(0,40);
+        const id=row[2].replace(/[:-]/g,'').toUpperCase();
+        addresses.push(/^[0-9A-F]{12}$/.test(id)?id:'');
         devices.push([label || '—',band,match[1],match[2],usage]);
       }
     }
@@ -49,5 +51,5 @@
   const signedIn = (menu.has('advanced') && (logout || menu.has('basic') || menu.has('quicksetup'))) ||
     (logout && (menu.has('networkmap') || menu.has('systemtools'))) ||
     (menu.has('basic') && menu.has('networkmap') && menu.has('quicksetup'));
-  return {devices,line,signedIn};
+  return {devices,line,signedIn,addresses};
 })()

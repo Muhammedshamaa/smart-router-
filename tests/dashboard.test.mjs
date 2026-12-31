@@ -2,9 +2,9 @@ import {test} from 'node:test';
 import {strict as assert} from 'node:assert';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
-const script=readFileSync('android-demo/network/dashboard.html','utf8').split('<script>')[1].split('</script>')[0];
+const script=readFileSync('android-demo/network/dashboard.html','utf8').replace('// EXTENSIONS',()=>['usage','journal'].map(n=>readFileSync('android-demo/network/'+n+'.js','utf8')).join('\n')).split('<script>')[1].split('</script>')[0];
 function setup(){
-  const element=()=>({children:[],style:{},setAttribute(){},appendChild(x){this.children.push(x)},
+  const element=()=>({hidden:true,children:[],style:{},setAttribute(){},appendChild(x){this.children.push(x)},
     set textContent(v){this.text=v;this.children=[]},get textContent(){return (this.text||'')+this.children.map(c=>c.textContent).join(' ')}});
   const nodes={};
   const ctx=vm.createContext({atob,TextDecoder,location:{hash:''},document:{documentElement:element(),
@@ -64,4 +64,46 @@ test('DSL units, SNR meter and shortcut availability follow table state',()=>{
   nodes.traffic.onclick();
   assert.equal(nodes.jump.href,'router55://traffic');
   assert.equal(nodes.jump.hidden,false);
+});
+test('local journal restores saved totals without a router, sampling or writes',()=>{
+  const {run,nodes}=setup();
+  run(`const saved=emptyBook();saved.plan=300;saved.renew=25;saved.seen=true;
+    saved.days[dateKey(new Date())]={device:43701000};
+    globalThis.prompt=op=>{if(op!=='load')throw Error(op);return JSON.stringify(saved)};
+    openLocalJournal()`);
+  assert.equal(nodes.live.hidden,true);
+  assert.equal(nodes.sections.hidden,true);
+  assert.match(nodes.journal.textContent,/43\.701 MB/);
+  assert.match(nodes.journal.textContent,/300 GB/);
+  assert.match(nodes.journal.textContent,/25/);
+  assert.doesNotMatch(nodes.journal.textContent,/مسح سجل/);
+});
+test('offline errors never display a false zero or overwrite saved history',()=>{
+  for(const input of ['error',null,'bad json']){
+    const {run,nodes}=setup();
+    run(`globalThis.prompt=op=>{if(op!=='load')throw Error(op);return ${JSON.stringify(input)}};openLocalJournal()`);
+    assert.match(nodes.journal.textContent,/تعذرت/);
+    assert.doesNotMatch(nodes.journal.textContent,/0 B|إعداد الباقة/);
+  }
+});
+test('empty offline journal does not claim zero usage, saves a single renewal day',()=>{
+  const {run,nodes}=setup();
+  run("let stored='';globalThis.prompt=(op,value)=>op==='load'?stored:(stored=value,'ok');openLocalJournal()");
+  assert.doesNotMatch(nodes.journal.textContent,/0 B/);
+  run("configure();const card=el('modal').children[0];card.children[1].children[0].value='300';const day=card.children[2].children[0]");
+  assert.equal(run('day.children.length'),31);
+  run("day.value='25';card.children.at(-1).children[1].onclick();openLocalJournal()");
+  assert.equal(run('book.plan'),300);
+  assert.equal(run('book.renew'),25);
+  assert.doesNotMatch(nodes.journal.textContent,/المتبقي/);
+});
+test('manual ISP usage is separate, survives reopening and expires at renewal',()=>{
+  const {run,nodes}=setup();
+  run("let stored='';globalThis.prompt=(op,value)=>op==='load'?stored:(stored=value,'ok');openLocalJournal();configure()");
+  run("const card=el('modal').children[0];card.children[1].children[0].value='300';card.children[3].children[0].value='250.5';card.children.at(-1).children[1].onclick();openLocalJournal()");
+  assert.equal(run('book.providerReading.gb'),250.5);
+  assert.match(nodes.journal.textContent,/49\.500 GB/);
+  assert.equal(run("Object.keys(book.days).length"),0);
+  run("book.providerReading.cycle='2020-03-01';renderJournal()");
+  assert.doesNotMatch(nodes.journal.textContent,/49\.500 GB/);
 });

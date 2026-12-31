@@ -70,12 +70,178 @@ public class LocalNetworkPlugin extends Plugin {
 
     private Snapshot snapshot() { return snapshot(manager()); }
 
+    private volatile HomeGateway homeGateway;
+    @PluginMethod
+    public void homeReport(PluginCall call){
+        if(paused || Build.VERSION.SDK_INT<28 || !checking.compareAndSet(false,true)){
+            call.reject("Unavailable");return;
+        }
+        new Thread(()->{
+            JSObject result=new JSObject();
+            try{
+                Snapshot route=snapshot();
+                if(paused || !route.matches(call))throw new IOException();
+                homeGateway=new HomeGateway(route.network,route.gateway,()->!paused && snapshot().matches(call));
+                java.util.Map<String,String> fields=homeGateway.report();
+                for(java.util.Map.Entry<String,String> field:fields.entrySet())result.put(field.getKey(),field.getValue());
+                result.put("state",fields.isEmpty()?"unsupported":"ok");
+            }catch(Exception unavailable){
+                result.put("state","unsupported");
+            }finally{
+                if(homeGateway!=null)homeGateway.close();
+                homeGateway=null;
+                checking.set(false);
+            }
+            if(paused || !snapshot().matches(call))call.reject("Changed");else call.resolve(result);
+        },"HomeGatewayReport").start();
+    }
+
+    private volatile HiLink modem;
+
+    @PluginMethod
+    public void readHiLink(PluginCall call){
+        if(paused || Build.VERSION.SDK_INT<28 || !checking.compareAndSet(false,true)){
+            call.reject("Unavailable");return;
+        }
+        new Thread(()->{
+            JSObject result=new JSObject();
+            try{
+                Snapshot route=snapshot();
+                if(!paused && route.matches(call) && HiLink.allowed(route.gateway.getHostAddress())){
+                    modem=new HiLink(route.network,route.gateway.getHostAddress(),()->!paused && snapshot().matches(call));
+                    result=modem.status();
+                }else result.put("state","changed");
+            }catch(Exception unavailable){
+                result.put("state","unsupported");
+            }finally{
+                if(modem!=null)modem.close();
+                modem=null;
+                checking.set(false);
+            }
+            if(paused || !snapshot().matches(call))call.reject("Changed");else call.resolve(result);
+        },"HomeModemStatus").start();
+    }
+
+    private volatile VrTransport direct;
+    private android.app.AlertDialog prompt;
+
+    private void replyDirect(PluginCall call,String state,String version){replyDirect(call,state,version,null);}
+
+    private void replyDirect(PluginCall call,String state,String version,VrSession session){
+        checking.set(false);
+        JSObject result=new JSObject();
+        result.put("state",state);
+        if(version!=null){
+            result.put("version",version);
+            if(session!=null){
+                if(session.clients!=null)result.put("clients",new org.json.JSONArray(session.clients));
+                for(java.util.Map.Entry<String,String> field:session.rates.entrySet())result.put(field.getKey(),field.getValue());
+            }
+        }
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public void verifyHome(PluginCall call){
+        if(!checking.compareAndSet(false,true)){call.reject("Busy");return;}
+        new Thread(()->{
+            Snapshot home=snapshot();
+            if(!"vr600v3".equals(call.getString("profile")) || paused || Build.VERSION.SDK_INT<28 || !home.matches(call) || !"192.168.1.1".equals(home.gateway.getHostAddress())){
+                replyDirect(call,"changed",null);return;
+            }
+            VrSession check=null;
+            try {
+                direct=new VrTransport(home.network,()->!paused && snapshot().matches(call));
+                check=new VrSession(direct);
+                check.prepare();
+                VrSession prepared=check;
+                getActivity().runOnUiThread(()->askOwner(call,prepared));
+            }catch(Exception failure){
+                String status=check==null?"unavailable":check.stage;
+                if("P01".equals(status)){
+                    if(direct.httpError!=0)status="HTTP-"+direct.httpError;
+                    else if(failure instanceof java.io.InterruptedIOException)status="timeout";
+                }
+                finishDirect(call,status,null);
+            }
+        },"CheckRouter").start();
+    }
+
+    private void finishDirect(PluginCall call,String status,String version){finishDirect(call,status,version,null);}
+
+    private void finishDirect(PluginCall call,String status,String version,VrSession session){
+        if(direct!=null)direct.close();
+        direct=null;
+        if(paused || !snapshot().matches(call)){status="changed";version=null;}
+        replyDirect(call,status,version,session);
+    }
+
+    private void askOwner(PluginCall call,VrSession prepared){
+        if(paused || direct==null || !snapshot().matches(call) || getActivity().isFinishing()){
+            finishDirect(call,"changed",null);return;
+        }
+        try {
+            boolean ar="ar".equals(call.getString("language"));
+            android.widget.EditText input=new android.widget.EditText(getActivity());
+            input.setHint(ar?"كلمة مرور إدارة الراوتر":"Router admin password");
+            input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            input.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+            input.setSaveEnabled(false);
+            prompt=new android.app.AlertDialog.Builder(getActivity())
+                .setTitle("Archer VR600 · 192.168.1.1")
+                .setMessage(ar?"نجح فحص التوافق. استخدم واي فاي البيت الموثوق فقط. اتصال HTTP لا يؤكد هوية الراوتر. اقفل جلسات الإدارة الأول. محاولة واحدة لقراءة الإصدار والأجهزة وسرعة الخط بدون حفظ كلمة السر.":"Compatibility check passed. Trusted home Wi-Fi only. HTTP cannot verify router identity. Close other admin sessions first. Read firmware, device names and DSL rates once. Password is not saved.")
+                .setView(input)
+                .setNegativeButton(android.R.string.cancel,(d,w)->d.cancel())
+                .setOnCancelListener(d->{input.setText("");finishDirect(call,"cancel",null);})
+                .setPositiveButton(ar?"قراءة البيانات":"Read status",(d,w)->{
+                    String secret=input.getText().toString();
+                    input.setText("");
+                    if(secret.isEmpty() || secret.length()>128){finishDirect(call,"invalid",null);return;}
+                    new Thread(()->verifyOnce(call,prepared,secret),"HomeIdentity").start();
+                }).create();
+            prompt.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+            prompt.show();
+        }catch(RuntimeException error){finishDirect(call,"unavailable",null);}
+    }
+
+    private void verifyOnce(PluginCall call,VrSession check,String secret){
+        String status="changed", version=null;
+        try {
+            if(paused || !snapshot().matches(call))return;
+            version=check.verify(secret);
+            status=check.logoutConfirmed?"verified":"cleanup";
+        }catch(Exception ignored){
+            status=check.stage;
+        }finally{
+            finishDirect(call,status,version,check);
+        }
+    }
+
+    @PluginMethod
+    public void openJournal(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            try {
+                if (paused || Build.VERSION.SDK_INT < 28) {
+                    call.reject("Journal unavailable");
+                    return;
+                }
+                android.content.Intent intent = new android.content.Intent(getActivity(), ReaderActivity.class);
+                intent.putExtra("journalOnly", true);
+                intent.putExtra("arabic", "ar".equals(call.getString("language")));
+                getActivity().startActivity(intent);
+                call.resolve();
+            } catch (RuntimeException error) {
+                call.reject("Journal unavailable");
+            }
+        });
+    }
+
     @PluginMethod
     public void openReader(PluginCall call) {
         getActivity().runOnUiThread(() -> {
             try {
                 Snapshot route = snapshot();
-                if (Build.VERSION.SDK_INT < 28 || paused || !route.matches(call)
+                if (!"vr600v3".equals(call.getString("profile")) || Build.VERSION.SDK_INT < 28 || paused || !route.matches(call)
                         || !"192.168.1.1".equals(route.gateway.getHostAddress())) {
                     call.reject("Reader unavailable");
                     return;
@@ -124,7 +290,18 @@ public class LocalNetworkPlugin extends Plugin {
 
     @PluginMethod
     public void current(PluginCall call) {
-        call.resolve(snapshot().json());
+        Snapshot route=snapshot();
+        JSObject data=route.json();
+        if(route.network!=null){
+            try {
+                NetworkCapabilities caps=manager().getNetworkCapabilities(route.network);
+                if(caps!=null){
+                    data.put("internet",caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)?"portal":
+                        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)?"validated":"unconfirmed");
+                }
+            }catch(SecurityException ignored){}
+        }
+        call.resolve(data);
     }
 
     @PluginMethod
@@ -181,6 +358,7 @@ public class LocalNetworkPlugin extends Plugin {
             }
             @Override public void onAvailable(Network network) { changed(); }
             @Override public void onLost(Network network) { changed(); }
+            @Override public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) { changed(); }
             @Override public void onLinkPropertiesChanged(Network network, LinkProperties props) { changed(); }
         };
         try { manager().registerDefaultNetworkCallback(observer); }
@@ -190,6 +368,14 @@ public class LocalNetworkPlugin extends Plugin {
     @Override
     protected void handleOnPause() {
         paused = true;
+        HomeGateway runningReport=homeGateway;
+        if(runningReport!=null)runningReport.close();
+        HiLink modemCheck=modem;
+        if(modemCheck!=null)modemCheck.close();
+        VrTransport running=direct;
+        if(running!=null)running.close();
+        if(prompt!=null && prompt.isShowing())prompt.cancel();
+        prompt=null;
         Socket socket = pending;
         if (socket != null) {
             try { socket.close(); } catch (IOException ignored) {}

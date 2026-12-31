@@ -1,0 +1,46 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>اختبار Smart Router 6</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eff5f7;color:#143248;font:16px/1.7 system-ui}main{max-width:680px;padding:15px;margin:auto}header{background:linear-gradient(120deg,#095963,#142e47);color:white;border-radius:20px;padding:20px}h1{font-size:24px;margin:4px 0}small{color:#bdf5ea}
+article,footer{background:white;border:1px solid #dce7ec;border-radius:15px;margin-top:12px;padding:14px}h2{font-size:17px;margin:0}p{margin:6px 0}
+select,button,textarea{font:inherit;border-radius:10px;border:1px solid #9cb9c8;color:#143248;background:#f4fafc;padding:8px;width:100%}
+button{background:#096b63;color:white}textarea{margin:10px 0;min-height:145px}progress{width:100%;accent-color:#22c4aa}
+@media print{button,footer{display:none}article{break-inside:avoid}}
+</style></head><body><main>
+<header><small>SMART ROUTER • 6 RC1 • VR600 V3</small><h1>تجربة واحدة على شبكة البيت</h1>
+<p>افتح القائمة على جهاز تاني أو اطبعها. الانتقال لتطبيق تاني على نفس الموبايل بيقفل جلسة الراوتر. اختياراتك بتفضل هنا لحد ما تقفل الصفحة.</p>
+<progress id="meter" max="9" value="0"></progress><div id="count"></div></header>
+<p>ثبّت ملف APK بعد فك الضغط. سيب النسخ القديمة مكانها. جرّب على شبكة البيت الموثوقة فقط لأن الاتصال HTTP غير مشفّر. ما تبعتش باسورد أو عنوان جهاز.</p>
+<section id="steps"></section>
+<footer><h2>نتيجة التجربة</h2><p>انسخ الملخص وابعت أرقام الخطوات اللي وقفت عندها. لو ظهر كود زي MENU أو ADV ضيفه من غير بيانات شخصية.</p>
+<textarea id="result" readonly></textarea><button id="copy">تحديد الملخص للنسخ</button></footer></main>
+<script>
+const tasks=[
+['الاتصال والدخول','افتح Smart Router 6 RC1، اختار HTTP للعنوان 192.168.1.1 واختبر الوصول. افتح لوحة المتابعة. بعد التحقق من الصفحة سجّل الدخول بنفسك.'],
+['الفتح التلقائي','انتظر ١٠ ثوانٍ. لو اللوحة ما فتحتش لوحدها، سجّل تعطل الخطوة وافتحها يدويًا وكمل الباقي.'],
+['جدول الأجهزة','من الأجهزة افتح جدول الاستهلاك. لو الاختصار ما اشتغلش، افتح PC ثم Advanced ثم System Tools ثم Traffic Monitor. قارن اسم جهاز وسرعته وصفّ الاستهلاك مع اللوحة.'],
+['الباقة والسجل','افتح «الباقة والسجل» وفعّل سجل المنزل على شبكة البيت لو عايز تحفظ بياناتك. حدّد الحجم بالجيجابايت ويوم التجديد. أول قراءة نقطة بداية، وممكن يظهر صفر.'],
+['التسمية والتحديث','سمّي جهاز محليًا، واستخدمه شوية. اضغط «تحديث الآن». جرّب كل ١٥ ثانية لدورتين ثم ارجع ليدوي. راجع فرق الاستهلاك وتوقيت القراءات. لو جدول الراوتر نفسه ثابت استخدم Refresh فيه.'],
+['حالة الخط','من الخط DSL افتح حالة الخط. البديل اليدوي Advanced ثم Status. قارن قيمة المزامنة بعد القسمة على ١٠٠٠ وهامش الضوضاء مع صفحة الراوتر.'],
+['الحظر والأولوية','افتح اختصار الحظر ثم ارجع للوحة وجرّب اختصار QoS. اتأكد من فتح القائمة الصح فقط. ما تضغطش Block أو Save وما تغيرش وضع القائمة.'],
+['الواجهة والتنبيهات','بدّل بين المظهرين. لو اتصل جهاز إضافي مملوك لك لأول مرة بعد بداية التسجيل، افتح جدول الاستهلاك وحدّثه وراجع التنبيه. اختار لم أختبر لو مفيش جهاز متاح.'],
+['الرجوع للجلسة','سجّل الخروج من صفحة الراوتر، اقفل العارض وافتحه تاني. تأكد إنك محتاج تسجّل الدخول، ثم افتح سجل المنزل مجددًا وتحقق من الباقة والاسم والقراءات لو كنت فعّلته.']
+];
+const states=['لسه','نجحت','فيها مشكلة','لم أختبر'];
+const root=document.getElementById('steps');
+tasks.forEach(([name,info],i)=>{
+ const card=document.createElement('article');
+ const title=document.createElement('h2');title.textContent=(i+1)+' · '+name;
+ const p=document.createElement('p');p.textContent=info;
+ const pick=document.createElement('select');pick.setAttribute('aria-label',name);
+ states.forEach(s=>pick.add(new Option(s,s)));pick.onchange=render;
+ card.append(title,p,pick);root.appendChild(card);
+});
+function render(){
+ const rows=Array.from(document.querySelectorAll('select'));
+ const done=rows.filter(r=>r.selectedIndex!==0).length;
+ document.getElementById('meter').value=done;
+ document.getElementById('count').textContent=done+' / 9';
+ document.getElementById('result').value='Smart Router 6 RC1\n'+rows.map((r,i)=>(i+1)+' · '+tasks[i][0]+' — '+r.value).join('\n');
+}
+document.getElementById('copy').onclick=()=>document.getElementById('result').select();render();
+</script></body></html>

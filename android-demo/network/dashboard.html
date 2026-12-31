@@ -26,11 +26,34 @@ article{box-shadow:0 3px 8px #193b4f08}small,.muted{color:#41596c}.badge{font-we
 .device{display:flex;align-items:center;gap:8px;min-width:0}.device svg{color:#086d67}
 .dots{display:flex;gap:5px;margin:12px 0}.dots span{height:9px;flex:1;border-radius:4px;background:#dbe7ed}.dots .lit{background:#0c8777}
 .axis{direction:ltr;color:#4c6476;font-size:12px;margin:6px 0;font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}body{background:radial-gradient(circle at 95% 0,#c9f3ea,transparent 38%),#eef4fa;min-height:100vh}
+header{background:linear-gradient(120deg,#102843,#085e68);border:1px solid #ffffff70}
+header button{flex:none;background:#ffffff21;color:white;padding:0 13px}
+article{background:#ffffffdc;box-shadow:0 6px 18px #284f7410;border:1px solid #fff}
+.action,.control{background:#dceef8;border-radius:13px;color:#104672;padding:10px 12px;font-size:14px;margin:5px 0;min-height:44px;text-align:center;text-decoration:none;display:inline-block}
+.control{flex:1;background:#e3e5ff;color:#393184;font-weight:700}
+.range{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+.range button{padding:6px 1px;font-size:13px}
+.range button[aria-pressed=true]{background:#006d65;color:white}
+.device svg{background:#d5f6ed;border-radius:11px;width:34px;height:34px;padding:6px}
+#alerts,.error{background:#fff0ce;color:#78440a;border-radius:12px;white-space:normal;padding:8px 12px;width:100%}
+.error:empty{display:none}#modal{position:fixed;inset:0;background:#03182caa;z-index:5;display:grid;place-items:center;overflow:auto;padding:15px}
+#modal article{background:white;width:min(100%,420px)}label,input,select{display:block;width:100%;margin:8px 0}input,select{font:inherit;padding:11px;border-radius:12px;border:1px solid #7493a7}
+#journal .row{padding:7px 0;border-bottom:1px solid #758ca12b;flex-wrap:wrap}#journal h2{margin:10px 0}#journal b{overflow-wrap:anywhere}
+.dark body{background:#091929;color:#e8f4ff;color-scheme:dark}.dark article,.dark #modal article{background:#142e42;border-color:#28465b}
+.dark nav{background:#183447}.dark nav button,.dark small,.dark .muted,.dark .axis{color:#c5d8e7}
+.dark nav button[aria-pressed=true],.dark .action,.dark .control,.dark #jump{background:#264960;color:#dcf5ff}
+.dark .stats>div:nth-child(1) b,.dark .big{color:#76f2d7}.dark .stats>div:nth-child(2) b{color:#95c5ff}
+.dark svg{background:none}.dark .track{background:#34516a}
 </style></head><body><main>
-<header><div class="row"><h1 id="title"></h1><svg viewBox="0 0 24 24" fill="none" stroke="#99f5d9" stroke-width="2"><path d="M2 7 Q12 -1 22 7 M5 11 Q12 5 19 11 M8 15 Q12 11 16 15"/><circle cx="12" cy="19" r="1"/></svg></div><p id="notice"></p></header>
-<nav><button id="traffic"></button><button id="dsl"></button></nav>
-<div class="row" id="stamp"></div><a id="jump" hidden></a><section id="cards"></section><p class="muted" id="hint"></p>
-</main><script>
+<header><div class="row"><h1 id="title"></h1><button id="theme" aria-label="Dark / Light">◐</button><svg viewBox="0 0 24 24" fill="none" stroke="#99f5d9" stroke-width="2"><path d="M2 7 Q12 -1 22 7 M5 11 Q12 5 19 11 M8 15 Q12 11 16 15"/><circle cx="12" cy="19" r="1"/></svg></div><p id="notice"></p></header>
+<div class="row" id="sections"><button id="homeBtn" class="action"></button><button id="historyBtn" class="action"></button></div>
+<button id="alerts" hidden aria-live="polite"></button><p id="storageWarning" hidden class="error"></p>
+<section id="journal" hidden></section><div id="modal" role="dialog" aria-modal="true" hidden></div>
+<section id="live"><nav><button id="traffic"></button><button id="dsl"></button></nav>
+<div class="row" id="stamp"></div><a id="jump" hidden></a><div class="row"><a class="control" id="access" href="router55://access"></a><a class="control" id="priority" href="router55://priority"></a></div>
+<small id="controlHint"></small><section id="cards"></section><p class="muted" id="hint"></p>
+</section></main><script>
 'use strict';
 const el=id=>document.getElementById(id);
 const ar=location.hash!=='#en' && document.documentElement.lang!=='en';
@@ -123,7 +146,16 @@ function chart(parent){
   }
   add(box,'small',t('آخر القراءات من اليسار لليمين · ','Recent readings, left to right · ')+trend.length);
 }
+// EXTENSIONS
 function display(){
+  if(localOnly){
+    el('live').hidden=true;
+    el('sections').hidden=true;
+    el('title').textContent=t('الباقة والسجل','Plan and history');
+    el('notice').textContent=t('بيانات محفوظة على الهاتف · لا يوجد تحديث مباشر','Saved on this phone · No live updates');
+    journal.hidden=false;
+    return;
+  }
   const snap=snapshots[selected], live=active[selected];
   el('title').textContent=t('متابعة الراوتر','Router dashboard');
   el('traffic').textContent=t('الأجهزة','Devices')+(snapshots[0]?' · '+snapshots[0].rows.length:'');
@@ -150,8 +182,13 @@ function display(){
       const box=add(cards,'article'),head=add(box,'div',undefined,'row');
       const identity=add(head,'div',undefined,'device');
       deviceIcon(identity,!/G$/i.test(band));
-      add(identity,'bdi',name==='Unknown'||name==='—'?t('غير معروف','Unknown')+' #'+(i+1):name);
+      const id=latestKeys[i];
+      add(identity,'bdi',book.aliases[id]||(name==='Unknown'||name==='—'?t('غير معروف','Unknown')+' #'+(i+1):name));
       add(head,'span',band,'badge').dir='ltr';
+      if(id){
+        if(recent.includes(id))add(box,'small',t('جديد · ','New · '),'badge');
+        action(box,t('تسمية محلية · ','Rename · ')+'#'+id.slice(0,6),()=>rename(id));
+      }
       const stats=add(box,'div',undefined,'stats');
       metric(stats,down,speed(amount(d)));metric(stats,up,speed(amount(u)));metric(stats,t('استهلاك','Usage'),usage);
       add(add(box,'div',undefined,'track'),'div',undefined,'fill').style.width=100*amount(usage)/max+'%';
@@ -171,12 +208,13 @@ function display(){
 }
 sections.forEach((k,i)=>el(k).onclick=()=>{manual=true;selected=i;display()});
 function update(data){
-  if(data && data.login===true){snapshots=[null,null];trend=[];times=[];manual=false;selected=0}
+  if(data && data.login===true){clearSession();snapshots=[null,null];trend=[];times=[];manual=false;selected=0}
   const previous=active;
   active=[data && data.devices,data && data.line].map((rows,i)=>{
     if(!Array.isArray(rows)||!rows.length||rows.length>(i?5:100)||!rows.every(r=>valid(r,i)))return false;
     snapshots[i]={rows,time:new Date().toTimeString().slice(0,8)};
     if(i===0){
+      observe(rows,data.keys);
       if(!previous[0]){trend=[];times=[];}
       times.push(snapshots[i].time);
       trend.push([3,2].map(k=>rows.reduce((sum,r)=>sum+amount(r[k]),0)));
@@ -193,6 +231,7 @@ function update(data){
     active[1]?t('قراءة بيانات الخط','Reading DSL status'):
     t('لا يوجد جدول مدعوم مفتوح الآن','No supported table detected');
   display();
+  if(!journal.hidden)renderJournal();
   if(data && data.login===true)el('jump').hidden=true;
 }
 function receive(encoded){
