@@ -2,7 +2,7 @@ name: Smart Router Android
 on:
   workflow_dispatch:
   push:
-    branches: [main, development/vault-and-demo-v2, development/vr600-compatibility, development/vr600-reader, development/vr600-dashboard, development/vr600-dashboard-5-5, development/router-6-rc, development/router-7-standalone]
+    branches: [main, development/vault-and-demo-v2, development/vr600-compatibility, development/vr600-reader, development/vr600-dashboard, development/vr600-dashboard-5-5, development/router-6-rc, development/router-7-standalone, development/router-9-engine]
 permissions:
   contents: read
 jobs:
@@ -51,11 +51,11 @@ jobs:
         working-directory: android-demo/android
         run: bash gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease :app:bundleRelease
       - name: Label the debug APK for testing only
-        run: cp android-demo/android/app/build/outputs/apk/debug/app-debug.apk Smart-Router-8-debug-testing-only.apk
+        run: cp android-demo/android/app/build/outputs/apk/debug/app-debug.apk Smart-Router-9-debug-testing-only.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Smart-Router-8-debug-testing-only
-          path: Smart-Router-8-debug-testing-only.apk
+          name: Smart-Router-9-debug-testing-only
+          path: Smart-Router-9-debug-testing-only.apk
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@v4
@@ -66,7 +66,7 @@ jobs:
           retention-days: 2
       - uses: actions/upload-artifact@v4
         with:
-          name: Smart-Router-8-unsigned
+          name: Smart-Router-9-unsigned
           path: |
             android-demo/android/app/build/outputs/apk/release/app-release-unsigned.apk
             android-demo/android/app/build/outputs/bundle/release/app-release.aab
@@ -86,7 +86,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: Smart-Router-8-debug-testing-only
+          name: Smart-Router-9-debug-testing-only
       - uses: actions/download-artifact@v4
         with:
           name: android-instrumentation

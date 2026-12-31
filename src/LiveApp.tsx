@@ -1,6 +1,6 @@
 import {RouterPicker} from './components/RouterPicker';
 import {providers,profile,type Provider} from './routerProfiles';
-import DirectCheck from './components/DirectCheck';
+
 import {androidNetwork} from './localNetwork';
 import {useEffect,useRef,useState} from 'react';
 import {House, LockKeyhole, Moon, QrCode, Router, Sun, Wrench} from 'lucide-react';
@@ -34,6 +34,11 @@ export default function LiveApp(){
   useEffect(()=>{try{minimizeSettings()}catch{tell(t('storage_failed'),'err')}},[]);
   useEffect(()=>{if(toast){const timer=setTimeout(()=>setToast(null),3200);return ()=>clearTimeout(timer)}},[toast]);
   useEffect(()=>{document.documentElement.lang=lang;document.documentElement.dir=ar?'rtl':'ltr'},[ar,lang]);
+  function choose(provider:Provider,model:string){
+    const next={provider,model};
+    changeSelection(next);
+    try{localStorage.setItem('router-choice-v1',JSON.stringify(next))}catch{tell(t('storage_failed'),'err')}
+  }
   function swap(){
     const next=ar?'en':'ar';
     setLang(next);
@@ -75,13 +80,9 @@ export default function LiveApp(){
             {ar?'فتح الباقة والسجل':'Open plan and history'}
           </button>}
         </section>
-        <RouterPicker ar={ar} provider={provider} id={model} change={(p,id)=>{
-          const next={provider:p,model:id};changeSelection(next);
-          try{localStorage.setItem('router-choice-v1',JSON.stringify(next))}catch{tell(t('storage_failed'),'err')}
-        }}/>
-        {vr&&<DirectCheck ar={ar}/>}
-        <LocalRouter key={provider+model} t={t} model={model}/>
-        <small className="text-center">Smart Router · 8 RC1</small>
+        <RouterPicker ar={ar} provider={provider} id={model} change={choose}/>
+        <LocalRouter key={provider+model} t={t} model={model} choose={id=>choose(provider,id)}/>
+        <small className="text-center">Smart Router · 9 Preview</small>
       </>}
       {tab===1&&<>{vr&&<Compatibility t={t}/>}<LineComparison t={t}/></>}
       {tab===2&&<WifiTab t={t} onCopy={copy} onError={s=>tell(s,'err')}/>}

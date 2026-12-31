@@ -14,7 +14,7 @@ public class GatewayReportTest {
             for(String service:new String[]{"WANCommonInterfaceConfig","WANIPConnection","WANDSLInterfaceConfig","OtherService"})
                 services+="<service><serviceType>"+prefix+service+":1</serviceType><controlURL>/control</controlURL></service>";
             String xml="<root xmlns=\"urn:schemas-upnp-org:device-1-0\"><device><deviceType>urn:schemas-upnp-org:device:InternetGatewayDevice:1</deviceType>"+
-                "<modelName>"+model+"</modelName><serialNumber>excluded</serialNumber><serviceList>"+services+"</serviceList></device></root>";
+                "<modelName>"+model+"</modelName><manufacturer>Example</manufacturer><modelNumber>V2</modelNumber><serialNumber>excluded</serialNumber><serviceList>"+services+"</serviceList></device></root>";
             GatewayReport report=new GatewayReport(host,(uri,action,request)->{
                 assert host.equals(uri.getHost());
                 if(action==null)return xml;
@@ -33,6 +33,7 @@ public class GatewayReportTest {
                 return "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"><s:Body><u:"+pair[1]+"Response xmlns:u=\""+pair[0]+"\">"+data+"</u:"+pair[1]+"Response></s:Body></s:Envelope>";
             });
             Map<String,String> out=report.read(report.location("HTTP/1.1 200 OK\r\nLOCATION: "+location+"\r\n\r\n"));
+            assert "Example".equals(out.get("manufacturer")) && "V2".equals(out.get("modelNumber"));
             assert model.equals(out.get("model")) && !out.containsValue("excluded");
             assert "0".equals(out.get("TotalBytesReceived")) && !out.containsKey("TotalBytesSent");
             assert "40959".equals(out.get("DownstreamCurrRate")) && called.size()==4;

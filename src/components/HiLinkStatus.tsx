@@ -1,19 +1,18 @@
 import {useState} from 'react';
-import {androidNetwork,type Route} from '../localNetwork';
+
 import {NeoButton,COLORS} from './NeoUI';
 type Reading={state:string;wifi?:number;signal?:number;up?:number;down?:number;rates?:string};
-export function HiLinkStatus({route,ar}:{route:Route;ar:boolean}){
+export function HiLinkStatus({readStatus,ar,disabled}:{readStatus:()=>Promise<unknown>;ar:boolean;disabled:boolean}){
   const [reading,set]=useState<Reading>({state:''});
   async function read(){
     set({state:'busy'});
     try{
-      const {phone,gateway,networkId}=route;
-      const result=await androidNetwork()!.nativePromise('LocalNetwork','readHiLink',{phone,gateway,networkId}) as Reading;
+      const result=await readStatus() as Reading;
       set(result);
     }catch{set({state:'changed'})}
   }
   return <div className="grid gap-2 text-sm">
-    <NeoButton fullWidth bg={COLORS.MINT} onClick={read} disabled={reading.state==='busy'}>
+    <NeoButton fullWidth bg={COLORS.MINT} onClick={read} disabled={disabled}>
       {ar?'قراءة حالة Huawei HiLink':'Read Huawei HiLink status'}
     </NeoButton>
     <div role="status">

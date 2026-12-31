@@ -1,0 +1,87 @@
+import {readNetwork,type Route} from './localNetwork.ts';
+import {profiles,profile,liveAccess,hilinkGateways} from './routerProfiles.ts';
+
+export type Report = Record<string,string>;
+type Bridge = Parameters<typeof readNetwork>[0];
+type Method = 'homeReport'|'readHiLink'|'verifyHome';
+const normalize=(s:string)=>s.trim().toUpperCase().replace(/[ _-]+/g,'');
+const aliases=new Map<string,string>();
+for(const p of profiles){
+  if(!/^(ZTE |Huawei |TP-Link )/.test(p.name)||p.id==='hilink')continue;
+  const short=p.name.replace(/^(ZTE (ZXHN )?|Huawei (EchoLife )?|TP-Link (Archer )?)/,'');
+  for(const label of [short,p.name,'Archer '+short,'ZXHN '+short]){
+    if(label.startsWith('Archer ')&&!p.name.startsWith('TP-Link'))continue;
+    if(label.startsWith('ZXHN ')&&!p.name.startsWith('ZTE'))continue;
+    aliases.set(normalize(label),p.id);
+  }
+}
+aliases.set('HG531V1','Huawei HG531');
+aliases.set('HG630V2','Huawei HG630 V2');
+aliases.set('TPLINKARCHERVR600(EU)V3','vr600v3');
+aliases.set('ARCHERVR600(EU)V3','vr600v3');
+
+// An advertised model is a hint, never authorization. Do not guess a hardware
+// revision from a generic VR600 name or from the provider.
+export function identify(report:Report){
+  const names=[report.model,report.modelNumber].filter(Boolean).map(normalize);
+  if(names.length===2 && !/V[0-9]+(\.0)?$/.test(names[0]) && /^V[0-9]+(\.0)?$/.test(names[1])){
+    names.push(names[0]+names[1].replace(/\.0$/,''));
+  }
+  const matches=new Set(names.map(n=>aliases.get(n)).filter((id):id is string=>!!id));
+  if(matches.has('h188av2')&&normalize(report.modelNumber||'')==='V2')matches.delete('h188a');
+  const id=[...matches][0];
+  const maker=normalize(report.manufacturer||'');
+  const vendor=['HUAWEI','ZTE','TPLINK'].find(v=>maker.startsWith(v));
+  const vr=names.filter(n=>/^(TPLINK)?(ARCHER)?VR600/.test(n));
+  const revision=normalize(report.modelNumber||'');
+  const wrongVr=(vr.length>0 && /^V[0-9]/.test(revision) && !/^V3(\.0)?$/.test(revision)) || vr.some(n=>!/^(TPLINK)?(ARCHER)?VR600(\(EU\))?(V3(\.0)?)?$/.test(n));
+  const conflict=matches.size>1 || !!(vendor&&id&&!normalize(profile(id).name).startsWith(vendor))
+    || wrongVr || (vr.length>0 && !!id && id!=='vr600v3');
+  return {id:conflict?undefined:id,conflict,vendor,vr:vr.length>0};
+}
+
+export function capabilities(route:Route,model:string,report:Report){
+  const found=identify(report);
+  const chosen=profile(model);
+  const mismatch=found.conflict || (chosen.id!=='generic' && (
+    (found.vr && chosen.access==='hilink') ||
+    (!!found.id && chosen.id!==found.id && !(chosen.id==='hilink'&&profile(found.id).access==='hilink')) ||
+    (!!found.vendor && chosen.access!=='basic'&&!normalize(chosen.name).startsWith(found.vendor))));
+  const access=mismatch?'basic':liveAccess(model,route.gateway);
+  return {mismatch,access,suggestion:found.id!==chosen.id?found.id:undefined,
+    upnp:hilinkGateways.includes(route.gateway),
+    dsl:report.DownstreamCurrRate!==undefined||report.UpstreamCurrRate!==undefined,
+    counters:report.TotalBytesReceived!==undefined||report.TotalBytesSent!==undefined,
+    wan:!!(report.ConnectionStatus||report.PhysicalLinkStatus)};
+}
+
+// One foreground session per route. A network switch invalidates even a
+// successful response from the old gateway. Password prompts stay native.
+export function routerSession(bridge:Bridge,route:Route,model:string){
+  let closed=false, pending=false;
+  let report:Report={};
+  const {phone,gateway,networkId}=route;
+  async function current(){
+    const fresh=await readNetwork(bridge);
+    return !closed && fresh.state==='ready' && fresh.phone===phone &&
+      fresh.gateway===gateway && fresh.networkId===networkId;
+  }
+  async function run(method:Method,ar:boolean):Promise<unknown>{
+    if(closed||pending)throw Error('unavailable');
+    const caps=capabilities(route,model,report);
+    if(!(method==='homeReport'&&caps.upnp || method==='verifyHome'&&caps.access==='vr600v3' ||
+        method==='readHiLink'&&caps.access==='hilink'))throw Error('unsupported');
+    pending=true;
+    try{
+      if(!await current())throw Error('changed');
+      const args:Record<string,string>={phone,gateway,networkId};
+      if(method==='verifyHome')Object.assign(args,{profile:model,language:ar?'ar':'en'});
+      const data=await bridge.nativePromise('LocalNetwork',method,args);
+      if(!await current())throw Error('changed');
+      if(!data||typeof data!=='object'||!('state' in data)||typeof data.state!=='string')throw Error('invalid');
+      if(method==='homeReport'&&data.state==='ok')report=data as Report;
+      return data;
+    }finally{pending=false}
+  }
+  return {run,close(){closed=true}};
+}

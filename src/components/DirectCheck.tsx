@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {androidNetwork,readNetwork} from '../localNetwork';
+
 import {NeoCard,NeoButton,COLORS} from './NeoUI';
 
 const messages:Record<string,[string,string]>={
@@ -28,8 +28,8 @@ const messages:Record<string,[string,string]>={
   verified:['تم الاتصال المباشر وقراءة الإصدار وتسجيل الخروج.','Firmware read directly. Signed out.'],
   unavailable:['الفحص غير متاح حاليًا.','Check currently unavailable.']
 };
-export default function DirectCheck({ar}:{ar:boolean}){
-  const bridge=androidNetwork();
+export default function DirectCheck({ar,verifyHome,disabled}:{ar:boolean;verifyHome:()=>Promise<unknown>;disabled:boolean}){
+
   type Snapshot={state:string;version:string;clients?:string[];downstreamCurrRate?:string;upstreamCurrRate?:string;downstreamMaxRate?:string;upstreamMaxRate?:string};
   const [result,set]=useState<Snapshot>({state:'',version:''});
   const epoch=useRef(0);
@@ -38,15 +38,12 @@ export default function DirectCheck({ar}:{ar:boolean}){
     document.addEventListener('visibilitychange',reset);
     return ()=>{epoch.current++;document.removeEventListener('visibilitychange',reset)};
   },[]);
-  if(!bridge)return null;
+
   async function verify(){
     const id=++epoch.current;
     set({state:'busy',version:''});
     try{
-      const info=await readNetwork(bridge!);
-      if(id!==epoch.current)return;
-      if(info.state!=='ready'||info.gateway!=='192.168.1.1'){set({state:'changed',version:''});return}
-      const data=await bridge!.nativePromise('LocalNetwork','verifyHome',{profile:'vr600v3',phone:info.phone,gateway:info.gateway,networkId:info.networkId,language:ar?'ar':'en'}) as Snapshot;
+      const data=await verifyHome() as Snapshot;
       if(id===epoch.current)set({...data,state:data.state,version:data.version||''});
     }catch{if(id===epoch.current)set({state:'unavailable',version:''})}
   }
@@ -55,7 +52,7 @@ export default function DirectCheck({ar}:{ar:boolean}){
   return <NeoCard bg={COLORS.WHITE} padding="p-4">
     <h2 className="font-bold">{ar?'الاتصال المباشر · تجريبي':'Direct connection · Test'}</h2>
     <p className="my-3 text-sm">{ar?'هنفحص التوافق الأول. لو نجح، هتظهر نافذة كلمة مرور الإدارة لقراءة الإصدار والأجهزة وسرعة الخط.':'Compatibility is checked before asking for the admin password to read firmware, connected devices and DSL rates.'}</p>
-    <NeoButton fullWidth bg={COLORS.MINT} disabled={result.state==='busy'} onClick={verify}>{ar?'اختبر الاتصال المباشر':'Test direct connection'}</NeoButton>
+    <NeoButton fullWidth bg={COLORS.MINT} disabled={disabled} onClick={verify}>{ar?'اختبر الاتصال المباشر':'Test direct connection'}</NeoButton>
     {result.state&&<div role="status" className="mt-3 text-sm">
       <p>{label}</p>
       {diagnostic&&<p className="font-bold"><bdi dir="ltr">{result.state}</bdi> · {ar?'لم تُرسل كلمة مرور.':'No password sent.'}</p>}

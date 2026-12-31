@@ -85,6 +85,11 @@ final class GatewayReport {
         if(!child(device,"deviceType").matches("urn:schemas-upnp-org:device:InternetGatewayDevice:[12]"))throw new IOException();
         String model=child(device,"modelName");
         if(model.matches("[A-Za-z0-9 ._()+/-]{2,64}"))result.put("model",model);
+        // Keep the advertised model number separate from firmware and serial.
+        for(String field:new String[]{"manufacturer","modelNumber"}){
+            String value=child(device,field);
+            if(value.matches("[A-Za-z0-9 ._()+/-]{2,64}"))result.put(field,value);
+        }
         URI base=description;
         String hint=child(root,"URLBase");
         if(!hint.isEmpty())try{base=local(URI.create(hint.endsWith("/")?hint:hint+"/"));}catch(Exception invalid){throw new IOException();}

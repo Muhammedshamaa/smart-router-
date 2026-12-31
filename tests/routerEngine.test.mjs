@@ -1,0 +1,61 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {identify,capabilities,routerSession} from '../src/routerEngine.ts';
+const route={state:'ready',gateway:'192.168.1.1',phone:'192.168.1.11',networkId:'7'};
+test('advertised identifiers resolve to exact profiles, not substrings',()=>{
+  for(const [model,id] of [['ZTE ZXHN H188A','h188a'],['ZXHN H188A V2','h188av2'],['DG8045','dg8045'],
+    ['B535-232','B535-232'],['HG630V2','Huawei HG630 V2'],['Archer VR600(EU) V3','vr600v3']])
+    assert.equal(identify({model}).id,id);
+  assert.equal(identify({model:'H188A',modelNumber:'V2'}).id,'h188av2');
+  assert.equal(identify({model:'Archer VR600',modelNumber:'V3.0'}).id,'vr600v3');
+  for(const model of ['Archer VR600','VR600v','XH188A','DG8045plus','__proto__',''])
+    assert.equal(identify({model}).id,undefined);
+});
+test('contradictory models and manufacturers never enable dedicated access',()=>{
+  for(const report of [{manufacturer:'ZTE Corporation'},{model:'H188A'},{model:'VR600 V2'},{model:'VR600 V3',modelNumber:'V2'},{model:'Archer VR600',modelNumber:'V1'},{model:'VR600 V3',modelNumber:'DG8045'}])
+    assert.equal(capabilities(route,'vr600v3',report).access,'basic');
+  assert.equal(capabilities(route,'generic',{model:'VR600 V3'}).access,'basic');
+  assert.equal(capabilities(route,'hilink',{model:'DG8045'}).access,'basic');
+});
+test('reported capabilities use real fields including zero',()=>{
+  const c=capabilities(route,'generic',{TotalBytesSent:'0',ConnectionStatus:'Disconnected'});
+  assert.ok(c.wan&&c.counters&&!c.dsl);
+  assert.equal(capabilities({...route,gateway:'10.0.0.1'},'dg8045',{}).upnp,false);
+});
+function fixture(model,respond){
+  const calls=[];
+  const net={...route};
+  const session=routerSession({nativePromise:async(_,method,args)=>{
+    if(method==='current')return {...net};
+    calls.push({method,args});
+    return respond(method);
+  }},route,model);
+  return {calls,net,session};
+}
+test('one read never logs in, mismatch blocks subsequent direct attempts',async()=>{
+  const {session,calls}=fixture('vr600v3',()=>({state:'ok',model:'DG8045'}));
+  await session.run('homeReport',true);
+  await assert.rejects(session.run('verifyHome',true),/unsupported/);
+  assert.deepEqual(calls.map(c=>c.method),['homeReport']);
+});
+test('late results discarded on network replacement or session close',async()=>{
+  for(const mode of ['network','closed']){
+    let resolve;
+    const f=fixture('hilink',()=>new Promise(r=>resolve=r));
+    const pending=f.session.run('readHiLink',true);
+    await new Promise(r=>setImmediate(r));
+    await assert.rejects(f.session.run('homeReport',true),/unavailable/);
+    if(mode==='network')f.net.networkId='9';else f.session.close();
+    resolve({state:'ok'});
+    await assert.rejects(pending,/changed/);
+  }
+});
+test('single explicit native request without password or automatic retries',async()=>{
+  const f=fixture('vr600v3',()=>({state:'rejected'}));
+  assert.equal((await f.session.run('verifyHome',true)).state,'rejected');
+  assert.equal(f.calls.length,1);
+  assert.deepEqual(Object.keys(f.calls[0].args).sort(),['gateway','language','networkId','phone','profile']);
+  f.net.phone='192.168.1.20';
+  await assert.rejects(f.session.run('verifyHome',true),/changed/);
+  assert.equal(f.calls.length,1);
+});

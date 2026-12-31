@@ -1,7 +1,7 @@
-import {GatewayStatus} from './GatewayStatus';
+import {RouterEnginePanel} from './RouterEnginePanel';
 import { useEffect, useRef, useState } from 'react';
 import {liveAccess,profile} from '../routerProfiles';
-import {HiLinkStatus} from './HiLinkStatus';
+
 import { ExternalLink, RefreshCw, Wifi } from 'lucide-react';
 import { COLORS, NeoButton, NeoCard, NeoField } from './NeoUI';
 import { localAdminUrl } from '../localAdmin';
@@ -9,13 +9,14 @@ import { androidNetwork, checkGateway, gatewayScheme, readNetwork,
   type CheckResult, type NetworkInfo } from '../localNetwork';
 import type { TranslationKey } from '../strings';
 
-type Props = { model?:string; t: (key: TranslationKey) => string };
+type Props = { choose:(id:string)=>void; model?:string; t: (key: TranslationKey) => string };
 
-export function LocalRouter({ t, model="generic" }: Props) {
+export function LocalRouter({ t, choose, model="generic" }: Props) {
   const bridge = androidNetwork();
   const [info, setInfo] = useState<NetworkInfo>({state: bridge ? 'reading' : 'web'});
   const [address, setAddress] = useState('');
   const [result, setResult] = useState<CheckResult | 'readerError' | 'checking' | null>(null);
+  const [conflict,block]=useState(false);
   const epoch = useRef(0);
   const url = localAdminUrl(address);
   const scheme = info.state === 'ready' ? gatewayScheme(info, address) : null;
@@ -33,6 +34,7 @@ export function LocalRouter({ t, model="generic" }: Props) {
     if (!bridge) return;
     const token = ++epoch.current;
     setInfo({state:'reading'});
+    block(false);
     setResult(null);
     setAddress('');
     const current = await readNetwork(bridge);
@@ -60,7 +62,7 @@ export function LocalRouter({ t, model="generic" }: Props) {
   }, [bridge]);
 
   async function openReader() {
-    if (access!=='vr600v3' || !bridge || info.state !== 'ready' || scheme !== 'http' || result !== 'reachable'
+    if (conflict || access!=='vr600v3' || !bridge || info.state !== 'ready' || scheme !== 'http' || result !== 'reachable'
         || info.gateway !== '192.168.1.1' || !window.confirm(t('reader_warn'))) return;
     const token = ++epoch.current;
     try {
@@ -114,8 +116,7 @@ export function LocalRouter({ t, model="generic" }: Props) {
             info.internet==='portal'?(ar?'الشبكة تطلب تسجيل الدخول':'Network sign-in required'):
             (ar?'أندرويد لم يؤكد الوصول للإنترنت':'Internet access unconfirmed')}
         </p>}
-        {info.state==='ready' && <GatewayStatus key={info.networkId+':'+info.gateway} ar={ar} route={info}/>}
-        {info.state==='ready' && access==='hilink' && <HiLinkStatus key={info.networkId+':'+info.gateway} route={info} ar={ar}/>}
+        {info.state==='ready' && <RouterEnginePanel route={info} model={model} choose={choose} onConflict={block} ar={ar}/>}
         {info.state==='ready' && profile(model).access!=='basic' && access==='basic' && <p role="status">
           {ar?'العنوان الحالي يدعم الفحص العام فقط.':'Only basic checks are available for this gateway.'}
         </p>}
@@ -146,7 +147,7 @@ export function LocalRouter({ t, model="generic" }: Props) {
               {result && result !== 'checking' && <p role="status" className="text-sm font-semibold">
                 {result === 'readerError' ? t('reader_error') : t(`net_${result}`)}
               </p>}
-              {access==='vr600v3' && info.state === 'ready' && info.gateway === '192.168.1.1' && scheme === 'http'
+              {!conflict && access==='vr600v3' && info.state === 'ready' && info.gateway === '192.168.1.1' && scheme === 'http'
                 && result === 'reachable' && <NeoButton bg={COLORS.MINT} fullWidth onClick={() => void openReader()}>
                   {t('reader_open')}
                 </NeoButton>}
