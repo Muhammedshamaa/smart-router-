@@ -65,9 +65,9 @@ jobs:
             let manifest = fs.readFileSync(manifestPath, "utf8");
             if (!manifest.includes("usesCleartextTraffic")) {
               manifest = manifest.replace(
-                "<application",
-                "<application\n        android:usesCleartextTraffic=\"true\"\n        android:networkSecurityConfig=\"@xml/network_security_config\""
-              );
+        /<application(\s|>)/,
+        '<application android:usesCleartextTraffic="true" android:networkSecurityConfig="@xml/network_security_config"$1'
+      );
             }
             fs.writeFileSync(manifestPath, manifest);
           }
