@@ -26,18 +26,24 @@ jobs:
 
       - name: Install dependencies and build web app
         run: |
-          npm ci || npm install
+          npm install --legacy-peer-deps
           npm run build
 
       - name: Install Capacitor and initialize Android project
         run: |
-          npm install --no-save @capacitor/core@latest @capacitor/cli@latest @capacitor/android@latest @capacitor/assets@latest
-          npx cap add android
+          npm install --no-save --legacy-peer-deps @capacitor/core@latest @capacitor/cli@latest @capacitor/android@latest @capacitor/assets@latest
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
           npx cap sync android
 
       - name: Apply custom colorful router icon and splash assets
         run: |
-          npx capacitor-assets generate --android --iconBackgroundColor '#e6f2fc' --iconBackgroundColorDark '#0d1b33' --splashBackgroundColor '#eef5fb' --splashBackgroundColorDark '#0a1222'
+          if [ -d "assets" ]; then
+            npx capacitor-assets generate --android --iconBackgroundColor '#e6f2fc' --iconBackgroundColorDark '#0d1b33' --splashBackgroundColor '#eef5fb' --splashBackgroundColorDark '#0a1222'
+          else
+            echo "No assets directory found, skipping icon generation."
+          fi
 
       - name: Configure cleartext LAN HTTP and safe system bar spacing
         run: |
@@ -52,19 +58,19 @@ jobs:
             </base-config>
           </network-security-config>
           EOF
-
           node -e '
           const fs = require("fs");
           const manifestPath = "android/app/src/main/AndroidManifest.xml";
-          let manifest = fs.readFileSync(manifestPath, "utf8");
-          if (!manifest.includes("usesCleartextTraffic")) {
-            manifest = manifest.replace(
-              "<application",
-              "<application\n        android:usesCleartextTraffic=\"true\"\n        android:networkSecurityConfig=\"@xml/network_security_config\""
-            );
+          if (fs.existsSync(manifestPath)) {
+            let manifest = fs.readFileSync(manifestPath, "utf8");
+            if (!manifest.includes("usesCleartextTraffic")) {
+              manifest = manifest.replace(
+                "<application",
+                "<application\n        android:usesCleartextTraffic=\"true\"\n        android:networkSecurityConfig=\"@xml/network_security_config\""
+              );
+            }
+            fs.writeFileSync(manifestPath, manifest);
           }
-          fs.writeFileSync(manifestPath, manifest);
-
           const stringsPath = "android/app/src/main/res/values/strings.xml";
           if (fs.existsSync(stringsPath)) {
             let strings = fs.readFileSync(stringsPath, "utf8");
@@ -72,7 +78,6 @@ jobs:
             strings = strings.replace(/<string name="title_activity_main">.*?<\/string>/, "<string name=\"title_activity_main\">مدير الراوتر الذكي</string>");
             fs.writeFileSync(stringsPath, strings);
           }
-
           const stylesPath = "android/app/src/main/res/values/styles.xml";
           if (fs.existsSync(stylesPath)) {
             let styles = fs.readFileSync(stylesPath, "utf8");
