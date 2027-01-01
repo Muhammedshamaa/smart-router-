@@ -87,3 +87,16 @@ test('catalog expansion never enables admin sign-in on basic models',()=>{
   }
   assert.equal(identify({model:'Archer VR600',HardwareVersion:'V2'}).conflict,true);
 });
+test('wireless changes validate UTF-8 and do not forward extra fields',async()=>{
+  const {session,calls}=fixture('generic',()=>({state:'verified'}));
+  const change={choice:'test',field:'ssid',password:'private'};
+  for(const value of ['','a\nb','\u202e','ب'.repeat(17)])
+    await assert.rejects(session.run('wifiChange',true,{...change,value}),/invalid/);
+  assert.equal(calls.length,0);
+  await session.run('wifiChange',true,{...change,value:'ب'.repeat(16)});
+  assert.equal(calls.length,1);
+  assert.equal('password' in calls[0].args,false);
+  const other=fixture('vr600v3',()=>({state:'ok',model:'DG8045'}));
+  await other.session.run('homeReport',true);
+  await assert.rejects(other.session.run('wifiRead',true),/unsupported/);
+});

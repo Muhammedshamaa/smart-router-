@@ -29,13 +29,13 @@ done
 adb shell getprop sys.boot_completed | grep -q 1
 adb shell input keyevent 82
 adb shell wm dismiss-keyguard || true
-adb install Smart-Router-9-preview2-debug-testing-only.apk
+adb install Smart-Router-9-preview3-debug-testing-only.apk
 adb install app-debug-androidTest.apk
-adb shell am instrument -w -e class com.muhammedshamaa.smartrouter.demo.LocalLedgerTest com.muhammedshamaa.smartrouter.demo.engine92.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/results"
+adb shell am instrument -w -e class com.muhammedshamaa.smartrouter.demo.LocalLedgerTest com.muhammedshamaa.smartrouter.demo.engine93.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/results"
 grep -q "OK (7 tests)" "$RUNNER_TEMP/results"
-adb shell am start -W -n com.muhammedshamaa.smartrouter.demo.engine92/com.muhammedshamaa.smartrouter.demo.MainActivity
+adb shell am start -W -n com.muhammedshamaa.smartrouter.demo.engine93/com.muhammedshamaa.smartrouter.demo.MainActivity
 sleep 8
-adb shell pidof com.muhammedshamaa.smartrouter.demo.engine92
+adb shell pidof com.muhammedshamaa.smartrouter.demo.engine93
 adb shell uiautomator dump /sdcard/launch.xml
 adb shell cat /sdcard/launch.xml > "$RUNNER_TEMP/launch.xml"
 if ! grep -q "Smart Router" "$RUNNER_TEMP/launch.xml"; then

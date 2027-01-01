@@ -94,6 +94,120 @@ public class LocalNetworkPlugin extends Plugin {
 
     private Snapshot snapshot() { return snapshot(manager()); }
 
+    private final java.util.Map<String,WifiChoice> choices=new java.util.concurrent.ConcurrentHashMap<>();
+    private static final class WifiChoice {
+        final WirelessControl.Radio radio;
+        final Snapshot route;
+        final long created=android.os.SystemClock.elapsedRealtime();
+        WifiChoice(WirelessControl.Radio radio,Snapshot route){this.radio=radio;this.route=route;}
+        boolean valid(PluginCall call){
+            return route.matches(call) && android.os.SystemClock.elapsedRealtime()-created<120000;
+        }
+    }
+
+    @PluginMethod public void wifiRead(PluginCall call){readLocal(call,false);}
+    @PluginMethod public void clientsRead(PluginCall call){readLocal(call,true);}
+
+    private void readLocal(PluginCall call,boolean clients){
+        if(paused||!checking.compareAndSet(false,true)){call.reject("Unavailable");return;}
+        choices.clear();
+        new Thread(()->{
+            JSObject result=new JSObject();
+            String state="unsupported";
+            try{
+                Snapshot route=snapshot();
+                if(paused||!route.matches(call)||!HiLink.allowed(route.gateway.getHostAddress()))throw new IOException();
+                homeGateway=new HomeGateway(route.network,route.gateway,()->!paused&&snapshot().matches(call));
+                WirelessControl wifi=homeGateway.wireless();
+                if(clients){
+                    for(java.util.Map.Entry<String,String> item:wifi.clients().entrySet())result.put(item.getKey(),item.getValue());
+                    state="ok";
+                }else{
+                    for(int i=0;i<wifi.size();i++){
+                        WirelessControl.Radio radio;
+                        try{radio=wifi.read(i);}
+                        catch(GatewayReport.Restricted denied){throw denied;}
+                        catch(IOException unavailable){continue;}
+                        String key=java.util.UUID.randomUUID().toString();
+                        choices.put(key,new WifiChoice(radio,route));
+                        result.put("choice"+i,key);
+                        result.put("ssid"+i,radio.ssid);
+                        result.put("visible"+i,radio.visible);
+                        result.put("rename"+i,Boolean.toString(radio.rename));
+                        result.put("broadcast"+i,Boolean.toString(radio.broadcast));
+                        state="ok";
+                    }
+                }
+            }catch(GatewayReport.Restricted denied){state="restricted";}
+            catch(SocketTimeoutException timeout){state="timeout";}
+            catch(Exception failure){state="unsupported";}
+            finally{
+                if(homeGateway!=null)homeGateway.close();
+                homeGateway=null;
+                if(paused||!snapshot().matches(call))state="changed";
+                if(!state.equals("ok")){choices.clear();result=new JSObject();}
+                result.put("state",state);
+                checking.set(false);
+                call.resolve(result);
+            }
+        },"ReadHomeInterfaces").start();
+    }
+
+    private void wifiResult(PluginCall call,String status){
+        checking.set(false);
+        JSObject out=new JSObject();
+        out.put("state",status);
+        call.resolve(out);
+    }
+
+    @PluginMethod public void wifiChange(PluginCall call){
+        if(paused||!checking.compareAndSet(false,true)){call.reject("Unavailable");return;}
+        String key=call.getString("choice"),field=call.getString("field"),value=call.getString("value");
+        WifiChoice choice=key==null?null:choices.get(key);
+        choices.clear();
+        if(choice==null||!choice.valid(call)||!choice.radio.accepts(field,value)||!snapshot().matches(call)){
+            wifiResult(call,"stale");return;
+        }
+        getActivity().runOnUiThread(()->{
+            try{
+                if(paused||!choice.valid(call)||!snapshot().matches(call)||getActivity().isFinishing()){
+                    wifiResult(call,"stale");return;
+                }
+                boolean ar="ar".equals(call.getString("language"));
+                String action="ssid".equals(field)?(ar?"الاسم الجديد":"New name")+"\n⁨"+value+"⁩":
+                    ("1".equals(value)?(ar?"إظهار الشبكة":"Show network"):(ar?"إخفاء الشبكة":"Hide network"));
+                String message=choice.route.gateway.getHostAddress()+" · Wi-Fi "+(choice.radio.index+1)+"\n⁨"+
+                    choice.radio.ssid+"⁩\n"+action+"\n\n"+(ar?
+                    "قد ينقطع الاتصال وتحتاج لإعادة توصيل الأجهزة. الاتصال المحلي غير مشفّر. أكّد فقط إذا كنت تدير هذا الراوتر على شبكة موثوقة.":
+                    "Devices may disconnect and need to reconnect. Local HTTP is unencrypted. Confirm only on a trusted router you manage.");
+                prompt=new android.app.AlertDialog.Builder(getActivity())
+                    .setTitle(ar?"تأكيد تغيير الواي فاي":"Confirm Wi-Fi change")
+                    .setMessage(message)
+                    .setNegativeButton(android.R.string.cancel,(d,w)->d.cancel())
+                    .setOnCancelListener(d->wifiResult(call,"cancel"))
+                    .setPositiveButton(ar?"تطبيق مرة واحدة":"Apply once",(d,w)->new Thread(()->{
+                        String result="stale";
+                        try{
+                            if(!paused && choice.valid(call) && snapshot().matches(call)){
+                                homeGateway=new HomeGateway(choice.route.network,choice.route.gateway,
+                                    ()->!paused&&choice.valid(call)&&snapshot().matches(call));
+                                result=homeGateway.wireless().apply(choice.radio,field,value);
+                                if(paused||!snapshot().matches(call))result="unconfirmed";
+                            }
+                        }catch(GatewayReport.Restricted denied){result="restricted";}
+                        catch(Exception error){result="unconfirmed";}
+                        finally{
+                            if(homeGateway!=null)homeGateway.close();
+                            homeGateway=null;
+                            wifiResult(call,result);
+                        }
+                    },"ApplyHomeWifi").start()).create();
+                prompt.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+                prompt.show();
+            }catch(RuntimeException failure){wifiResult(call,"unavailable");}
+        });
+    }
+
     private volatile HomeGateway homeGateway;
     @PluginMethod
     public void homeReport(PluginCall call){ readGateway(call,GatewayReport.Protocol.IGD); }
@@ -401,6 +515,7 @@ public class LocalNetworkPlugin extends Plugin {
     @Override
     protected void handleOnPause() {
         paused = true;
+        choices.clear();
         HomeGateway runningReport=homeGateway;
         if(runningReport!=null)runningReport.close();
         HiLink modemCheck=modem;

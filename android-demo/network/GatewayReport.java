@@ -49,7 +49,7 @@ final class GatewayReport {
         if(m.find())throw new IOException();
         try{return local(URI.create(value));}catch(IllegalArgumentException bad){throw new IOException();}
     }
-    private static Element xml(String value) throws IOException {
+    static Element xml(String value) throws IOException {
         if(value.length()>131072 || value.contains("<!") || value.indexOf(0)>=0)throw new IOException();
         try{
             DocumentBuilderFactory f=DocumentBuilderFactory.newInstance();
@@ -61,14 +61,14 @@ final class GatewayReport {
             return b.parse(new InputSource(new StringReader(value))).getDocumentElement();
         }catch(Exception invalid){throw new IOException();}
     }
-    private static String child(Element el,String name){
+    static String child(Element el,String name){
         for(Node n=el.getFirstChild();n!=null;n=n.getNextSibling()){
             if(n instanceof Element && name.equals(n.getLocalName()) && n.getChildNodes().getLength()==1
                     && n.getFirstChild().getNodeType()==Node.TEXT_NODE)return n.getFirstChild().getNodeValue().trim();
         }
         return "";
     }
-    private static Element first(Element el,String name)throws IOException{
+    static Element first(Element el,String name)throws IOException{
         NodeList found=el.getElementsByTagNameNS("*",name);
         if(found.getLength()==0)throw new IOException();
         return (Element)found.item(0);

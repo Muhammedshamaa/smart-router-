@@ -82,7 +82,7 @@ export default function LiveApp(){
         </section>
         <RouterPicker ar={ar} provider={provider} id={model} change={choose}/>
         <LocalRouter key={provider+model} t={t} model={model} choose={id=>choose(provider,id)}/>
-        <small className="text-center">Smart Router · 9 Preview 2</small>
+        <small className="text-center">Smart Router · 9 Preview 3</small>
       </>}
       {tab===1&&<>{vr&&<Compatibility t={t}/>}<LineComparison t={t}/></>}
       {tab===2&&<WifiTab t={t} onCopy={copy} onError={s=>tell(s,'err')}/>}

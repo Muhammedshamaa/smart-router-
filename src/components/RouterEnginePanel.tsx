@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {androidNetwork,type Route} from '../localNetwork';
-import {routerSession,capabilities,type Report} from '../routerEngine';
+import {routerSession,capabilities,type Report,type WifiChange} from '../routerEngine';
+import {RouterWifi} from './RouterWifi';
 import {profile} from '../routerProfiles';
 import {GatewayStatus} from './GatewayStatus';
 import {HiLinkStatus} from './HiLinkStatus';
@@ -18,11 +19,11 @@ export function RouterEnginePanel({route,model,ar,choose,onConflict}:Props){
     engine.current=session;
     return ()=>{session.close();engine.current=null};
   },[route,model]);
-  async function run(method:Parameters<ReturnType<typeof routerSession>['run']>[0]){
+  async function run(method:Parameters<ReturnType<typeof routerSession>['run']>[0],change?:WifiChange){
     const session=engine.current;
     if(!session||pending)throw Error('unavailable');
     setPending(true);
-    try{return await session.run(method,ar)}
+    try{return await session.run(method,ar,change)}
     finally{if(session===engine.current)setPending(false)}
   }
   async function discover(method:'homeReport'|'lineReport'){
@@ -52,6 +53,7 @@ export function RouterEnginePanel({route,model,ar,choose,onConflict}:Props){
       <button className="neo-btn rounded-xl p-3 bg-sky-100 text-sky-950" onClick={()=>choose(caps.suggestion!)}>
         {ar?'اختيار ':'Select '}<bdi>{profile(caps.suggestion).name}</bdi></button>
     </div>}
+    {caps.upnp&&!caps.mismatch&&<RouterWifi ar={ar} pending={pending} run={run}/>}
     {caps.access==='hilink'&&<HiLinkStatus ar={ar} disabled={pending} readStatus={()=>run('readHiLink')}/>}
     {caps.access==='vr600v3'&&<DirectCheck ar={ar} disabled={pending} verifyHome={()=>run('verifyHome')}/>}
   </div>
