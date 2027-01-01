@@ -58,6 +58,7 @@ export function RouterEnginePanel({route,model,ar,choose,onConflict}:Props){
     {caps.upnp&&!caps.mismatch&&<RouterWifi ar={ar} pending={pending} run={run}/>}
     {!caps.mismatch&&(model==='routeros'||caps.upnp)&&<Management ar={ar} os={model==='routeros'} pending={pending}
       execute={mode=>run(mode?'manageOs':'restartGateway',undefined,mode)}/>}
+    {caps.access==='zte'&&<HiLinkStatus zte ar={ar} disabled={pending} readStatus={()=>run('readZte')}/>}
     {caps.access==='hilink'&&<HiLinkStatus ar={ar} disabled={pending} readStatus={()=>run('readHiLink')}/>}
     {caps.access==='vr600v3'&&<DirectCheck ar={ar} disabled={pending} verifyHome={()=>run('verifyHome')}/>}
   </div>

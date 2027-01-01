@@ -9,7 +9,7 @@ export function validSsid(s:string){
     !/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\uFFFE\uFFFF]/u.test(s);
 }
 export type OsMode='list'|'block'|'unblock'|'key'|'limit'|'unlimit'|'reboot';
-type Method = 'manageOs'|'restartGateway'|'wifiRead'|'clientsRead'|'wifiChange'|'homeReport'|'lineReport'|'readHiLink'|'verifyHome';
+type Method = 'manageOs'|'restartGateway'|'wifiRead'|'clientsRead'|'wifiChange'|'homeReport'|'lineReport'|'readHiLink'|'readZte'|'verifyHome';
 const normalize=(s:string)=>s.trim().toUpperCase().replace(/[ _-]+/g,'');
 const aliases=new Map<string,string>();
 for(const p of profiles){
@@ -53,7 +53,7 @@ export function capabilities(route:Route,model:string,report:Report){
   const found=identify(report);
   const chosen=profile(model);
   const mismatch=found.conflict || (chosen.id!=='generic' && (
-    (found.vr && chosen.access==='hilink') ||
+    (found.vr && (chosen.access==='hilink'||chosen.access==='zte')) ||
     (!!found.id && chosen.id!==found.id && !(chosen.id==='hilink'&&profile(found.id).access==='hilink')) ||
     (!!found.vendor && chosen.access!=='basic'&&!normalize(chosen.name).startsWith(found.vendor))));
   const access=mismatch?'basic':liveAccess(model,route.gateway);
@@ -84,11 +84,12 @@ export function routerSession(bridge:Bridge,route:Route,model:string){
     const os=method==='manageOs'&&model==='routeros'&&!caps.mismatch&&mode&&
       ['list','block','unblock','key','limit','unlimit','reboot'].includes(mode);
     if(!(os||wifi&&caps.upnp&&!caps.mismatch || (method==='homeReport'||method==='lineReport')&&caps.upnp || method==='verifyHome'&&caps.access==='vr600v3' ||
-        method==='readHiLink'&&caps.access==='hilink'))throw Error('unsupported');
+        method==='readZte'&&caps.access==='zte'||method==='readHiLink'&&caps.access==='hilink'))throw Error('unsupported');
     pending=true;
     try{
       if(!await current())throw Error('changed');
       const args:Record<string,string>={phone,gateway,networkId};
+      if(method==='readZte')args.profile=model;
       if(method==='restartGateway')args.language=ar?'ar':'en';
       if(os)Object.assign(args,{mode,profile:model,language:ar?'ar':'en'});
       if(method==='verifyHome')Object.assign(args,{profile:model,language:ar?'ar':'en'});

@@ -84,7 +84,7 @@ public class LocalLedgerTest {
 
     @Test public void ledgerRoundTripAndIdentity() throws Exception {
         Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
-        assertTrue(context.getPackageName().endsWith(".engine94"));
+        assertTrue(context.getPackageName().endsWith(".engine95"));
         LocalLedger first=new LocalLedger(context);
         assertEquals("",first.transfer("load",""));
         String raw="{\"addresses\":[\"02AA00000001\",\"02AA00000002\"],\"devices\":[[],[]]}";
@@ -151,5 +151,26 @@ public class LocalLedgerTest {
         s.lost=true;
         assertEquals("unconfirmed",s.session().run("reboot","","",""));
         assertEquals(1,s.writes);
+    }
+    @Test public void hilinkTotalsAreNotTruncatedOrInvented() throws Exception {
+        com.getcapacitor.JSObject out=new com.getcapacitor.JSObject();
+        assertEquals("ok",HiLink.parse("<response><CurrentUpload>0</CurrentUpload><CurrentDownload>43701000</CurrentDownload><TotalUpload>1000000000001</TotalUpload><CurrentConnectTime>61</CurrentConnectTime><TotalDownload>-1</TotalDownload><IMEI>123456789</IMEI></response>",true,out));
+        assertEquals(1000000000001L,out.getLong("TotalUpload"));
+        assertEquals(0L,out.getLong("CurrentUpload"));
+        assertEquals(4,out.length());
+        assertFalse(out.has("IMEI"));
+        assertFalse(out.has("TotalDownload"));
+    }
+    @Test public void zteCellularFieldsOnly() throws Exception {
+        com.getcapacitor.JSObject out=new com.getcapacitor.JSObject();
+        assertEquals("ok",HiLink.parseMf("{\"signalbar\":\"3\",\"lte_rsrp\":\"-107 dBm\",\"network_type\":\"LTE\",\"wan_active_band\":\"Band 3\",\"imei\":\"private\"}",out));
+        assertEquals(4,out.length());
+        assertEquals(-107,out.getInt("rsrp"));
+        assertFalse(out.has("imei"));
+        out=new com.getcapacitor.JSObject();
+        assertEquals("restricted",HiLink.parseMf("{\"error\":1,\"signalbar\":4}",out));
+        assertEquals("unsupported",HiLink.parseMf("{\"lte_rsrp\":\"-999\",\"signalbar\":6}",out));
+        assertEquals("unsupported",HiLink.parseMf("<html>login</html>",out));
+        assertEquals(0,out.length());
     }
 }

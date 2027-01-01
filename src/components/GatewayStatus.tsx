@@ -19,6 +19,10 @@ const labels=[
  ['UpstreamCurrRate','مزامنة الرفع','Upload sync','kbps'],
  ['DownstreamMaxRate','أقصى تنزيل مقدّر','Attainable download','kbps'],
  ['UpstreamMaxRate','أقصى رفع مقدّر','Attainable upload','kbps'],
+ ['DownstreamNoiseMargin','هامش ضوضاء التنزيل','Downstream SNR margin','dB'],
+ ['UpstreamNoiseMargin','هامش ضوضاء الرفع','Upstream SNR margin','dB'],
+ ['DownstreamAttenuation','توهين التنزيل','Downstream attenuation','dB'],
+ ['UpstreamAttenuation','توهين الرفع','Upstream attenuation','dB'],
  ['Layer1DownstreamMaxBitRate','حد التنزيل المعلن','Reported downstream','Mbps'],
  ['Layer1UpstreamMaxBitRate','حد الرفع المعلن','Reported upstream','Mbps'],
  ['TotalBytesReceived','عداد التنزيل','Received counter','MB'],
@@ -28,6 +32,7 @@ const arabic:Record<string,string>={Enabled:'مفعّلة',Disabled:'متوقف�
 function display(raw:string,unit:string,ar:boolean){
   if(!unit)return ar&&Object.prototype.hasOwnProperty.call(arabic,raw)?arabic[raw]:raw;
   if(unit==='min')return Math.floor(Number(raw)/60)+(ar?' دقيقة':' min');
+  if(unit==='dB')return raw+' dB';
   if(unit==='kbps')return raw+' kbps';
   return (Number(raw)/1e6).toFixed(3)+' '+unit;
 }

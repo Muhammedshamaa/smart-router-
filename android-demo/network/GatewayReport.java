@@ -90,7 +90,12 @@ final class GatewayReport {
             for(String field:fields){
                 String value=child(reply,"New"+field);
                 if(protocol==Protocol.TR064 && value.isEmpty())value=child(reply,field);
-                if(field.equals("DHCPServerEnable")){
+                if(field.endsWith("NoiseMargin")||field.endsWith("Attenuation")){
+                    if(value.matches("-?[0-9]{1,4}")){
+                        int n=Integer.parseInt(value);
+                        if(n>=(field.endsWith("Attenuation")?0:-640)&&n<=1270)result.put(field,String.valueOf(n/10.0));
+                    }
+                }else if(field.equals("DHCPServerEnable")){
                     if(value.matches("1|true"))result.put(field,"Enabled");
                     if(value.matches("0|false"))result.put(field,"Disabled");
                 }else if(field.matches("MinAddress|MaxAddress|SubnetMask")){
@@ -165,7 +170,8 @@ final class GatewayReport {
                     if(!"Connected".equals(result.get("ConnectionStatus")))get(target,type,"GetStatusInfo","ConnectionStatus","Uptime");
                     break;
                 case "WANDSLInterfaceConfig":
-                    get(target,type,"GetInfo","DownstreamCurrRate","UpstreamCurrRate","DownstreamMaxRate","UpstreamMaxRate");
+                    get(target,type,"GetInfo","DownstreamCurrRate","UpstreamCurrRate","DownstreamMaxRate","UpstreamMaxRate",
+                        "DownstreamNoiseMargin","UpstreamNoiseMargin","DownstreamAttenuation","UpstreamAttenuation");
             }
         }
         return result;

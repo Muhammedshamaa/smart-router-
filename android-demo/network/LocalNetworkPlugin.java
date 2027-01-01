@@ -372,7 +372,13 @@ public class LocalNetworkPlugin extends Plugin {
     private volatile HiLink modem;
 
     @PluginMethod
-    public void readHiLink(PluginCall call){
+    public void readHiLink(PluginCall call){readMobile(call,false);}
+
+    @PluginMethod public void readZte(PluginCall call){
+        if(!"mf266".equals(call.getString("profile"))){call.reject("Unsupported");return;}
+        readMobile(call,true);
+    }
+    private void readMobile(PluginCall call,boolean zte){
         if(paused || Build.VERSION.SDK_INT<28 || !checking.compareAndSet(false,true)){
             call.reject("Unavailable");return;
         }
@@ -382,7 +388,7 @@ public class LocalNetworkPlugin extends Plugin {
                 Snapshot route=snapshot();
                 if(!paused && route.matches(call) && HiLink.allowed(route.gateway.getHostAddress())){
                     modem=new HiLink(route.network,route.gateway.getHostAddress(),()->!paused && snapshot().matches(call));
-                    result=modem.status();
+                    result=zte?modem.zteStatus():modem.status();
                 }else result.put("state","changed");
             }catch(Exception unavailable){
                 result.put("state","unsupported");

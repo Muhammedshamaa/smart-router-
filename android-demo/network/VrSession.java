@@ -124,6 +124,41 @@ final class VrSession {
         while(m.find())fields.put(m.group(1),m.group(2));
         return fields;
     }
+    // Select one complete interface. Do not mix rates and margins from different slots.
+    static Map<String,String> dslLine(String data){
+        String body=data.replace("\r","").trim();
+        Map<String,String> best=new LinkedHashMap<>();
+        if(body.length()>131072||!body.endsWith("\n[error]0")||body.indexOf("[error]")!=body.length()-8)return best;
+        int rank=0;
+        for(String slot:body.split("(?m)^\\[")){
+            if(!slot.matches("(?s)[0-9,]+\\][0-9]+\\n.*"))continue;
+            Map<String,String> row=new LinkedHashMap<>();
+            boolean duplicate=false;
+            for(String field:slot.split("\n")){
+                int sep=field.indexOf('=');
+                if(sep<=0)continue;
+                String k=field.substring(0,sep),v=field.substring(sep+1);
+                if(k.matches("(upstream|downstream)(NoiseMargin|Attenuation)")){
+                    if(!v.matches("-?[0-9]{1,4}"))continue;
+                    int n=Integer.parseInt(v);
+                    if(n<(k.endsWith("Attenuation")?0:-640)||n>1270)continue;
+                    v=String.valueOf(n/10.0);
+                }else if(k.matches("(upstream|downstream)(Curr|Max)Rate")){
+                    if(!v.matches("[0-9]{1,9}"))continue;
+                }else if(k.equals("status")){
+                    if(!v.matches("Up|Connected|Showtime|Initializing|EstablishingLink|NoSignal|Down|Disabled"))continue;
+                }else if(k.equals("modulationType")){
+                    if(!v.matches("[a-zA-Z0-9.+_ -]{1,24}"))continue;
+                }else continue;
+                if(row.put(k,v)!=null)duplicate=true;
+            }
+            String status=row.get("status");
+            if(duplicate||status==null||status.equals("Disabled"))continue;
+            int score=status.matches("Up|Connected|Showtime")?2:1;
+            if(score>rank){rank=score;best=row;}
+        }
+        return best;
+    }
     static List<String> online(String data)throws IOException{
         String body=data.replace("\r","").trim();
         if(!body.endsWith("[error]0"))throw new IOException();
@@ -160,9 +195,16 @@ final class VrSession {
             String version=firmware(exchange("1\r\n[IGD_DEV_INFO"+STACK+"3\r\nhardwareVersion\r\nmodelName\r\nsoftwareVersion\r\n",false));
             // These read-only objects are optional even on a matching VR600.
             try {
-                rates.putAll(syncRates(exchange("1\r\n[WAN_DSL_INTF_CFG#1,0,0,0,0,0#0,0,0,0,0,0]0,4\r\n"+
-                    "downstreamCurrRate\r\nupstreamCurrRate\r\ndownstreamMaxRate\r\nupstreamMaxRate\r\n",false)));
+                rates.putAll(dslLine(exchange("5\r\n[WAN_DSL_INTF_CFG"+STACK+"10\r\nstatus\r\nmodulationType\r\n"+
+                    "downstreamCurrRate\r\nupstreamCurrRate\r\ndownstreamMaxRate\r\nupstreamMaxRate\r\n"+
+                    "downstreamNoiseMargin\r\nupstreamNoiseMargin\r\ndownstreamAttenuation\r\nupstreamAttenuation\r\n",false)));
             } catch(Exception unavailable){rates.clear();}
+            if(rates.isEmpty()){
+                try {
+                    rates.putAll(syncRates(exchange("1\r\n[WAN_DSL_INTF_CFG#1,0,0,0,0,0#0,0,0,0,0,0]0,4\r\n"+
+                        "downstreamCurrRate\r\nupstreamCurrRate\r\ndownstreamMaxRate\r\nupstreamMaxRate\r\n",false)));
+                } catch(Exception unavailable){rates.clear();}
+            }
             try {
                 clients=online(exchange("5\r\n[LAN_HOST_ENTRY"+STACK+"2\r\nhostName\r\nactive\r\n",false));
             } catch(Exception unavailable){clients=null;}

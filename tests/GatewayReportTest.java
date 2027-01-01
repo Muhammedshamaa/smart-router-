@@ -26,7 +26,7 @@ public class GatewayReportTest {
                     case "GetTotalBytesReceived": data="<NewTotalBytesReceived>0</NewTotalBytesReceived>";break;
                     case "GetTotalBytesSent": throw new IOException();
                     case "GetStatusInfo":data="<NewConnectionStatus>Connected</NewConnectionStatus><NewUptime>120</NewUptime>";break;
-                    case "GetInfo":data="<NewDownstreamCurrRate>40959</NewDownstreamCurrRate>";break;
+                    case "GetInfo":data="<NewDownstreamCurrRate>40959</NewDownstreamCurrRate><NewDownstreamNoiseMargin>117</NewDownstreamNoiseMargin><NewUpstreamAttenuation>23</NewUpstreamAttenuation><NewDownstreamAttenuation>65535</NewDownstreamAttenuation>";break;
                     default:throw new AssertionError();
                 }
                 assert request.contains("<u:"+pair[1]+" ");
@@ -37,6 +37,7 @@ public class GatewayReportTest {
             assert "Example".equals(out.get("manufacturer")) && "V2".equals(out.get("modelNumber"));
             assert model.equals(out.get("model")) && !out.containsValue("excluded");
             assert "0".equals(out.get("TotalBytesReceived")) && !out.containsKey("TotalBytesSent");
+            assert "11.7".equals(out.get("DownstreamNoiseMargin")) && "2.3".equals(out.get("UpstreamAttenuation")) && !out.containsKey("DownstreamAttenuation");
             assert "40959".equals(out.get("DownstreamCurrRate")) && called.size()==4;
             for(String bad:new String[]{"http://other/","http://192.168.1.2/","http://me@192.168.1.1/","file:///data/","http://192.168.1.1:0/"}){
                 try{report.local(URI.create(bad));throw new AssertionError();}catch(IOException expected){}

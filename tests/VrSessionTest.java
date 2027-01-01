@@ -14,6 +14,15 @@ public class VrSessionTest {
         assert VrSession.online("[1,0,0,0,0,0]0\nhostName=Phone\nactive=1\n[2,0,0,0,0,0]0\nactive=0\n[error]0").equals(java.util.List.of("Phone"));
         assert VrSession.syncRates("downstreamCurrRate=40959\r\nupstreamCurrRate=10239\r\n[error]0").size()==2;
         assert VrSession.syncRates("downstreamCurrRate=40959\n[error]1").isEmpty();
+        String slots="[1,0,0,0,0,0]0\nstatus=Disabled\ndownstreamCurrRate=0\n"+
+            "[2,0,0,0,0,0]0\nstatus=Down\nupstreamMaxRate=777\n"+
+            "[3,0,0,0,0,0]0\nstatus=Up\ndownstreamCurrRate=40959\ndownstreamNoiseMargin=104\nupstreamNoiseMargin=-3\n"+
+            "upstreamAttenuation=23\ndownstreamAttenuation=65535\npassword=secret\n[error]0";
+        var line=VrSession.dslLine(slots);
+        assert "40959".equals(line.get("downstreamCurrRate")) && "10.4".equals(line.get("downstreamNoiseMargin"));
+        assert "-0.3".equals(line.get("upstreamNoiseMargin")) && "2.3".equals(line.get("upstreamAttenuation"));
+        assert line.size()==5 && !line.containsValue("secret");
+        assert VrSession.dslLine(slots.replace("[error]0","[error]1")).isEmpty();
         String version="1.7.0 0.9.1 v009e.0 Build 240929 Rel.31907n";
         String body="[0,0,0,0,0,0]0\r\nmodelName=Archer VR600\r\nhardwareVersion=Archer VR600 v3 00000000\r\nsoftwareVersion="+version+"\r\n[error]0\r\n";
         assert VrSession.firmware(body).equals(version);

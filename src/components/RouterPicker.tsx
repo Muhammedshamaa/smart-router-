@@ -6,8 +6,8 @@ export function RouterPicker({ar,provider,id,change}:{ar:boolean;provider:Provid
   return <NeoCard bg={COLORS.WHITE} padding="p-4">
     <div className="grid gap-3 text-sm">
       <p className="leading-relaxed">{ar
-        ? 'الفحص الأساسي متاح لكل الموديلات، ومنها راوترات WE. القراءة المتقدمة تجريبية لـ Archer VR600 V3 وبعض أجهزة Huawei HiLink فقط، حسب الإصدار.'
-        : 'All models, including WE routers, have basic checks. Advanced readings are experimental and limited to Archer VR600 V3 and select Huawei HiLink firmware.'}</p>
+        ? 'الفحص الأساسي متاح لكل الموديلات، ومنها راوترات WE. القراءة المتقدمة تجريبية لـ Archer VR600 V3 وZTE MF266 وبعض أجهزة Huawei HiLink، حسب الإصدار.'
+        : 'All models, including WE routers, have basic checks. Advanced readings are experimental and limited to Archer VR600 V3 and select Huawei HiLink and ZTE MF266 firmware.'}</p>
       <label className="font-bold">{ar?'مزوّد الخدمة · اختياري':'Internet provider'}
         <select className="neo-input block w-full mt-1 p-3" value={provider}
           onChange={e=>change(e.target.value as Provider,'generic')}>
@@ -20,7 +20,7 @@ export function RouterPicker({ar,provider,id,change}:{ar:boolean;provider:Provid
         </select>
       </label>
       <p role="status">{id==='routeros'?(ar?'إدارة تجريبية عبر REST وHTTPS بشهادة موثوقة.':'Experimental REST management over trusted HTTPS.'):access==='basic'?(ar?'فحص الشبكة وقراءة البيانات المتاحة عبر UPnP وTR-064. إعدادات الواي فاي حسب الخدمات المتاحة.':'Network checks and available UPnP and TR-064 readings. Wi-Fi controls depend on available services.'):
-        access==='hilink'?(ar?'قراءة تجريبية بدون كلمة مرور. المتاح يختلف حسب إصدار الراوتر.':'Experimental password-free readings. Availability depends on firmware.'):
+        (access==='hilink'||access==='zte')?(ar?'قراءة تجريبية بدون كلمة مرور. المتاح يختلف حسب إصدار الراوتر.':'Experimental password-free readings. Availability depends on firmware.'):
         (ar?'الاتصال المباشر تجريبي. قراءة الجداول متاحة عبر صفحة الراوتر.':'Experimental direct check. Tables available via the router page.')}</p>
     </div>
   </NeoCard>

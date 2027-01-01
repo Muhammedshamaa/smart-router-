@@ -113,3 +113,14 @@ test('RouterOS requires explicit profile, fixed modes, and matching network',asy
   await basic.session.run('restartGateway',true);
   assert.equal(basic.calls[0].method,'restartGateway');
 });
+test('cellular queries stay on the explicitly selected family',async()=>{
+  const zte=fixture('mf266',()=>({state:'ok',model:'DG8045'}));
+  assert.equal(identify({model:'ZTE MF266'}).id,'mf266');
+  await zte.session.run('readZte',true);
+  assert.equal(zte.calls[0].args.profile,'mf266');
+  await assert.rejects(zte.session.run('readHiLink',true),/unsupported/);
+  await zte.session.run('lineReport',true);
+  await assert.rejects(zte.session.run('readZte',true),/unsupported/);
+  for(const id of ['generic','h188a','dg8045','hilink','vr600v3'])
+    await assert.rejects(fixture(id,()=>({state:'ok'})).session.run('readZte',true),/unsupported/);
+});

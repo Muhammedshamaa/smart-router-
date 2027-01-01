@@ -30,7 +30,7 @@ const messages:Record<string,[string,string]>={
 };
 export default function DirectCheck({ar,verifyHome,disabled}:{ar:boolean;verifyHome:()=>Promise<unknown>;disabled:boolean}){
 
-  type Snapshot={state:string;version:string;clients?:string[];downstreamCurrRate?:string;upstreamCurrRate?:string;downstreamMaxRate?:string;upstreamMaxRate?:string};
+  type Snapshot={state:string;version:string;clients?:string[];status?:string;modulationType?:string;downstreamNoiseMargin?:string;upstreamNoiseMargin?:string;downstreamAttenuation?:string;upstreamAttenuation?:string;downstreamCurrRate?:string;upstreamCurrRate?:string;downstreamMaxRate?:string;upstreamMaxRate?:string};
   const [result,set]=useState<Snapshot>({state:'',version:''});
   const epoch=useRef(0);
   useEffect(()=>{
@@ -59,9 +59,12 @@ export default function DirectCheck({ar,verifyHome,disabled}:{ar:boolean;verifyH
       {result.version&&<bdi dir="ltr">Archer VR600 V3 · {result.version}</bdi>}
       {result.version&&<>
         <div className="grid gap-1 my-2">
+          {result.status&&<bdi>{result.status} · {result.modulationType}</bdi>}
           <b>{ar?'سرعات الخط':'DSL rates'} · kbps</b>
           <p>{ar?'مزامنة':'Sync'} <bdi dir="ltr">↓ {result.downstreamCurrRate??'—'} · ↑ {result.upstreamCurrRate??'—'}</bdi></p>
           <p>{ar?'أقصى تقدير':'Attainable'} <bdi dir="ltr">↓ {result.downstreamMaxRate??'—'} · ↑ {result.upstreamMaxRate??'—'}</bdi></p>
+          {(result.downstreamNoiseMargin||result.upstreamNoiseMargin)&&<p>{ar?'هامش الضوضاء':'SNR margin'} <bdi dir="ltr">↓ {result.downstreamNoiseMargin??'—'} · ↑ {result.upstreamNoiseMargin??'—'} dB</bdi></p>}
+          {(result.downstreamAttenuation||result.upstreamAttenuation)&&<p>{ar?'توهين الخط':'Line attenuation'} <bdi dir="ltr">↓ {result.downstreamAttenuation??'—'} · ↑ {result.upstreamAttenuation??'—'} dB</bdi></p>}
         </div>
         <b>{ar?'الأجهزة النشطة':'Active devices'} · {result.clients?.length??(ar?'غير متاح':'Unavailable')}</b>
         {result.clients?.map((name,i)=><div key={i} className="py-1 break-all"><bdi>{name||((ar?'جهاز ':'Device ')+(i+1))}</bdi></div>)}
