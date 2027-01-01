@@ -6,6 +6,7 @@ import {
   KeyRound,
   Lock,
   LockOpen,
+  Router,
   Upload,
 } from 'lucide-react';
 import {
@@ -32,17 +33,23 @@ import {
 import type { TranslationKey } from '../strings';
 
 interface VaultTabProps {
+  supportsIspSetup?: boolean;
+  busy?: boolean;
   t: (key: TranslationKey, params?: Record<string, string | number>) => string;
   onToast: (text: string, kind?: 'ok' | 'warn' | 'err' | 'info') => void;
   onCopy: (value: string, label?: string) => void;
   onRequestResetConfirm: (onConfirm: () => void) => void;
+  onApplyIsp?: (user: string, pass: string) => Promise<void>;
 }
 
 export function VaultTab({
+  supportsIspSetup = false,
+  busy = false,
   t,
   onToast,
   onCopy,
   onRequestResetConfirm,
+  onApplyIsp,
 }: VaultTabProps) {
   const [fmt, setFmt] = useState<'none' | 'v2'>(() => vaultFormat());
   const [masterPass, setMasterPass] = useState<string | null>(null);
@@ -394,6 +401,28 @@ export function VaultTab({
             value={formData.notes}
             onChange={(v) => setFormData((prev) => ({ ...prev, notes: v }))}
           />
+
+          {supportsIspSetup && onApplyIsp ? (
+            <NeoButton
+              bg={COLORS.SKY}
+              icon={<Router size={18} />}
+              disabled={working || busy}
+              onClick={() => {
+                if (!formData.isp_user.trim() || !formData.isp_pass) {
+                  onToast(t('isp_fields_required'), 'warn');
+                  return;
+                }
+                void onApplyIsp(formData.isp_user.trim(), formData.isp_pass);
+              }}
+              fullWidth
+            >
+              {t('isp_apply_btn')}
+            </NeoButton>
+          ) : (
+            <p className="text-[11px] font-medium text-[#14213d]/70 px-0.5">
+              {t('isp_unsupported')}
+            </p>
+          )}
 
           <div className="flex items-center gap-2 mt-1">
             <NeoButton

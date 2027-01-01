@@ -6,11 +6,13 @@ import {
   Home,
   Lock,
   LogOut,
+  Moon,
   RefreshCw,
-  Router,
   Smartphone,
+  Sun,
   Wifi,
 } from 'lucide-react';
+import routerIcon from './assets/images/colorful_router_icon_1798815587532.jpg';
 import {
   COLORS,
   ConfirmDialog,
@@ -26,6 +28,7 @@ import { DevicesTab } from './components/DevicesTab';
 import { WifiTab } from './components/WifiTab';
 import { LineTab } from './components/LineTab';
 import { VaultTab } from './components/VaultTab';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import {
   loadDb,
   syncDevices,
@@ -33,16 +36,25 @@ import {
   type PriorityLevel,
   type RouterBrand,
   type RouterDb,
+  type ThemeMode,
+  type WifiPowerLevel,
 } from './storage';
 import {
   CAP_BLOCK,
+  CAP_DNS,
   CAP_DSL,
+  CAP_FACTORY_RESET,
   CAP_IPV4,
+  CAP_ISP_SETUP,
+  CAP_MAX_CLIENTS,
   CAP_PRIORITY,
   CAP_REBOOT,
   CAP_SPEED,
   CAP_TRAFFIC,
+  CAP_USAGE,
   CAP_WIFI,
+  CAP_WIFI_CONFIG,
+  CAP_WIFI_POWER,
   RouterError,
   createRouterDriver,
   getLocalIp,
@@ -51,7 +63,9 @@ import {
   type UnifiedDsl,
   type UnifiedIPv4,
   type UnifiedStatus,
+  type UsageSummary,
   type WifiBand,
+  type WifiConfigMap,
 } from './routerDrivers';
 import { translate, type Lang, type TranslationKey } from './strings';
 
@@ -76,6 +90,7 @@ const TABS = [
 export function App() {
   const [db, setDb] = useState<RouterDb>(() => loadDb());
   const [lang, setLang] = useState<Lang>(() => loadDb().lang);
+  const [theme, setTheme] = useState<ThemeMode>(() => loadDb().theme);
   const [router, setRouter] = useState<RouterDriver | null>(null);
   const [loginMessage, setLoginMessage] = useState<string | null>(null);
   const [tab, setTab] = useState(0);
@@ -95,6 +110,10 @@ export function App() {
   const [ipv4, setIpv4] = useState<UnifiedIPv4 | null>(null);
   const [dsl, setDsl] = useState<UnifiedDsl | null>(null);
   const [dslError, setDslError] = useState<string | null>(null);
+  const [usage, setUsage] = useState<UsageSummary | null>(null);
+
+  // Wi-Fi tab state
+  const [wifiConfig, setWifiConfig] = useState<WifiConfigMap | null>(null);
 
   // Dialogs & Toasts
   const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
@@ -114,6 +133,15 @@ export function App() {
     document.documentElement.lang = lang;
     document.title = translate(lang, 'app_title');
   }, [lang]);
+
+  // Keep HTML data-theme & meta theme-color synced with Light/Dark mode
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', theme === 'dark' ? '#0b1324' : '#eef5fb');
+    }
+  }, [theme]);
 
   // Clear pending toast timer on unmount
   useEffect(() => {
@@ -136,8 +164,12 @@ export function App() {
   const errText = useCallback(
     (ex: unknown): string => {
       if (ex instanceof RouterError) {
-        if (ex.kind === 'input' && ex.detail === 'bad protocol') {
-          return t('err_bad_protocol');
+        if (ex.kind === 'input') {
+          if (ex.detail === 'bad protocol') return t('err_bad_protocol');
+          if (ex.detail === 'bad ssid') return t('ssid_required');
+          if (ex.detail === 'short wifi password') return t('wifi_pass_short');
+          if (ex.detail === 'bad dns') return t('dns_invalid');
+          if (ex.detail === 'empty isp credentials') return t('isp_fields_required');
         }
         const keyMap: Record<RouterError['kind'], TranslationKey> = {
           network: 'err_network',
@@ -176,6 +208,11 @@ export function App() {
     setTabError(null);
     setTraffic({});
     setTrafficOk(false);
+    setUsage(null);
+    setWifiConfig(null);
+    setIpv4(null);
+    setDsl(null);
+    setDslError(null);
     setLoginMessage(message);
   }, []);
 
@@ -248,6 +285,17 @@ export function App() {
             setLoadingTab(true);
           }
           await fetchStatus(drv, force);
+          if (token !== navTokenRef.current) return;
+          if (drv.supports(CAP_USAGE)) {
+            try {
+              const nextUsage = await drv.getUsage(db.usage_start_date);
+              if (token === navTokenRef.current) setUsage(nextUsage);
+            } catch {
+              if (token === navTokenRef.current) setUsage(null);
+            }
+          } else {
+            setUsage(null);
+          }
         } else if (idx === 1) {
           if (force || !status || Date.now() - statusTsRef.current >= STATUS_STALE_MS) {
             setLoadingTab(true);
@@ -275,6 +323,17 @@ export function App() {
             }
             await fetchStatus(drv, force);
           }
+          if (token !== navTokenRef.current) return;
+          if (drv.supports(CAP_WIFI_CONFIG)) {
+            try {
+              const cfg = await drv.getWifiConfig();
+              if (token === navTokenRef.current) setWifiConfig(cfg);
+            } catch {
+              if (token === navTokenRef.current) setWifiConfig(null);
+            }
+          } else {
+            setWifiConfig(null);
+          }
         } else if (idx === 3) {
           setLoadingTab(true);
           let nextIpv4: UnifiedIPv4 | null = null;
@@ -295,10 +354,19 @@ export function App() {
               nextDslErr = errText(ex);
             }
           }
+          let nextUsage: UsageSummary | null = null;
+          if (drv.supports(CAP_USAGE)) {
+            try {
+              nextUsage = await drv.getUsage(db.usage_start_date);
+            } catch {
+              nextUsage = null;
+            }
+          }
           if (token !== navTokenRef.current) return;
           setIpv4(nextIpv4);
           setDsl(nextDsl);
           setDslError(nextDslErr);
+          setUsage(nextUsage);
         }
       } catch (ex) {
         if (token !== navTokenRef.current) return;
@@ -313,7 +381,7 @@ export function App() {
         }
       }
     },
-    [errText, fetchStatus, status, t, toLogin],
+    [db.usage_start_date, errText, fetchStatus, status, t, toLogin],
   );
 
   // Live traffic polling loop while on Devices tab
@@ -356,18 +424,34 @@ export function App() {
     );
   };
 
-  const handleLogin = async (brand: RouterBrand, url: string, password: string) => {
+  const handleToggleTheme = () => {
+    const next: ThemeMode = theme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    setDb(
+      updateDb((draft) => {
+        draft.theme = next;
+      }),
+    );
+  };
+
+  const handleLogin = async (
+    brand: RouterBrand,
+    modelId: string,
+    url: string,
+    username: string,
+    password: string,
+  ) => {
     let drv: RouterDriver;
     try {
       const currentDb = loadDb();
-      drv = createRouterDriver(brand, url, password, 'admin', currentDb);
+      drv = createRouterDriver(brand, modelId, url, password, username, currentDb);
       await withBusy(() => drv.authorize());
     } catch (ex) {
       throw new Error(errText(ex));
     }
 
     const updated = updateDb((draft) => {
-      draft.last = { brand, url: drv.url };
+      draft.last = { brand, model: drv.model.id, url: drv.url, username: drv.username };
     });
     setDb(updated);
     setMyIp(getLocalIp());
@@ -503,6 +587,153 @@ export function App() {
     }
   };
 
+  const handleFactoryReset = () => {
+    if (!router) return;
+    setConfirmState({
+      title: t('factory_reset_title'),
+      body: t('factory_reset_body'),
+      danger: true,
+      onConfirm: async () => {
+        try {
+          await withBusy(() => router.factoryReset());
+          setDb(
+            updateDb((draft) => {
+              draft.global_speed = 30;
+              draft.max_clients = 16;
+              draft.wifi_power = 'high';
+              draft.dns = { primary: '8.8.8.8', secondary: '1.1.1.1' };
+              for (const dev of Object.values(draft.devices)) {
+                dev.blocked = false;
+                dev.priority = 'medium';
+              }
+            }),
+          );
+          showToast(t('factory_reset_done'), 'warn');
+          toLogin(null);
+        } catch (ex) {
+          reportError(ex);
+        }
+      },
+    });
+  };
+
+  const handleSaveMaxClients = async (count: number) => {
+    if (!router) return;
+    try {
+      await withBusy(() => router.setMaxClients(count));
+      setDb(
+        updateDb((draft) => {
+          draft.max_clients = count;
+        }),
+      );
+      showToast(t('max_clients_saved', { n: count }), 'ok');
+    } catch (ex) {
+      reportError(ex);
+    }
+  };
+
+  const handleSetWifiPower = async (level: WifiPowerLevel) => {
+    if (!router) return;
+    try {
+      await withBusy(() => router.setWifiPower(level));
+      setDb(
+        updateDb((draft) => {
+          draft.wifi_power = level;
+        }),
+      );
+      showToast(
+        t('wifi_power_saved', { level: t(`wifi_power_${level}` as TranslationKey) }),
+        'ok',
+      );
+    } catch (ex) {
+      reportError(ex);
+    }
+  };
+
+  const handleApplyWifiConfig = async (
+    band: WifiBand,
+    cfg: { ssid: string; password?: string; hidden: boolean },
+  ) => {
+    if (!router) return;
+    try {
+      await withBusy(() => router.setWifiConfig(band, cfg));
+      const trimmedSsid = cfg.ssid.trim();
+      setDb(
+        updateDb((draft) => {
+          draft.ssid[band] = trimmedSsid;
+        }),
+      );
+      setWifiConfig((prev) => ({
+        '2g': prev?.['2g'] ?? { ssid: trimmedSsid, hidden: false },
+        '5g': prev?.['5g'] ?? { ssid: trimmedSsid, hidden: false },
+        [band]: { ssid: trimmedSsid, hidden: cfg.hidden },
+      }));
+      statusTsRef.current = 0;
+      showToast(
+        t('wifi_applied', { band: band === '2g' ? '2.4GHz' : '5GHz' }),
+        'ok',
+      );
+    } catch (ex) {
+      reportError(ex);
+    }
+  };
+
+  const handleApplyDns = async (primary: string, secondary: string) => {
+    if (!router) return;
+    try {
+      await withBusy(() => router.setDns(primary, secondary));
+      setDb(
+        updateDb((draft) => {
+          draft.dns = { primary: primary.trim(), secondary: secondary.trim() };
+        }),
+      );
+      setIpv4((prev) =>
+        prev
+          ? {
+              ...prev,
+              wan_ipv4_pridns: primary.trim(),
+              wan_ipv4_snddns: secondary.trim(),
+            }
+          : {
+              wan_ipv4_ipaddr: '-',
+              wan_ipv4_pridns: primary.trim(),
+              wan_ipv4_snddns: secondary.trim(),
+            },
+      );
+      showToast(
+        t('dns_applied', { primary: primary.trim(), secondary: secondary.trim() }),
+        'ok',
+      );
+    } catch (ex) {
+      reportError(ex);
+    }
+  };
+
+  const handleChangeUsageStartDate = async (date: string) => {
+    setDb(
+      updateDb((draft) => {
+        draft.usage_start_date = date;
+      }),
+    );
+    if (!router || !router.supports(CAP_USAGE)) return;
+    try {
+      const nextUsage = await withBusy(() => router.getUsage(date));
+      setUsage(nextUsage);
+    } catch (ex) {
+      reportError(ex);
+    }
+  };
+
+  const handleApplyIsp = async (username: string, password: string) => {
+    if (!router) return;
+    try {
+      await withBusy(() => router.applyIspCredentials(username, password));
+      showToast(t('isp_applied'), 'ok');
+    } catch (ex) {
+      reportError(ex);
+    }
+  };
+
   const handleSaveSsid = (band: WifiBand, ssid: string) => {
     setDb(
       updateDb((draft) => {
@@ -525,21 +756,38 @@ export function App() {
         {/* Frosted Sticky Header */}
         <header className="glass-header px-4 py-2.5 flex items-center justify-between gap-2 sticky top-0 z-30">
           <div className="flex items-center gap-2.5 flex-1 min-w-0">
-            <IconBadge bg={COLORS.SKY} sizeClass="p-1.5">
-              <Router size={20} strokeWidth={2.2} />
-            </IconBadge>
+            <div className="w-8 h-8 rounded-[10px] overflow-hidden border border-white/85 shadow-[0_4px_12px_-4px_rgba(20,40,74,0.22)] shrink-0 bg-white/40">
+              <img
+                src={routerIcon}
+                alt={t('app_title')}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover scale-[1.28]"
+              />
+            </div>
             <span className="text-[17px] font-bold text-[#14213d] truncate">
               {t('app_title')}
             </span>
           </div>
-          <button
-            type="button"
-            onClick={handleToggleLang}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[14px] border border-white/85 bg-white/50 backdrop-blur-md text-[13px] font-bold text-[#14213d] hover:bg-white/70 shadow-[0_4px_12px_-6px_rgba(20,40,74,0.2)] cursor-pointer shrink-0 transition-colors"
-          >
-            <Globe size={16} />
-            <span>{t('lang_btn')}</span>
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <PWAInstallButton t={t} />
+            <button
+              type="button"
+              onClick={handleToggleTheme}
+              aria-label={theme === 'dark' ? t('theme_light') : t('theme_dark')}
+              title={theme === 'dark' ? t('theme_light') : t('theme_dark')}
+              className="inline-flex items-center justify-center p-2 rounded-[14px] border border-white/85 bg-white/50 backdrop-blur-md text-[#14213d] hover:bg-white/70 shadow-[0_4px_12px_-6px_rgba(20,40,74,0.2)] cursor-pointer shrink-0 transition-colors"
+            >
+              {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+            </button>
+            <button
+              type="button"
+              onClick={handleToggleLang}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[14px] border border-white/85 bg-white/50 backdrop-blur-md text-[13px] font-bold text-[#14213d] hover:bg-white/70 shadow-[0_4px_12px_-6px_rgba(20,40,74,0.2)] cursor-pointer shrink-0 transition-colors"
+            >
+              <Globe size={16} />
+              <span>{t('lang_btn')}</span>
+            </button>
+          </div>
         </header>
 
         {/* Progress Bar */}
@@ -554,7 +802,9 @@ export function App() {
           {!router ? (
             <LoginView
               initialBrand={db.last.brand}
+              initialModel={db.last.model}
               initialUrl={db.last.url}
+              initialUsername={db.last.username}
               message={loginMessage}
               t={t}
               onLogin={handleLogin}
@@ -598,17 +848,22 @@ export function App() {
             <HomeTab
               status={status}
               devices={db.devices}
+              routerModel={router.model}
+              usage={usage}
               hasCaps={hasCaps}
               supportsWifi={router.supports(CAP_WIFI)}
               supportsReboot={router.supports(CAP_REBOOT)}
+              supportsFactoryReset={router.supports(CAP_FACTORY_RESET)}
               routerUrl={router.url}
               busy={isBusy}
               t={t}
               onToggleWifi={handleToggleWifi}
               onRefresh={() => void loadTab(router, 0, true)}
               onReboot={handleReboot}
+              onFactoryReset={handleFactoryReset}
               onLogout={() => void handleLogout()}
               onSeeAllDevices={() => void loadTab(router, 1)}
+              onOpenUsage={() => void loadTab(router, 3)}
             />
           ) : tab === 1 ? (
             <DevicesTab
@@ -616,24 +871,35 @@ export function App() {
               traffic={traffic}
               trafficOk={trafficOk}
               globalSpeed={db.global_speed}
+              maxClients={db.max_clients}
               myIp={myIp}
               hasCaps={hasCaps}
               supportsSpeed={router.supports(CAP_SPEED)}
+              supportsMaxClients={router.supports(CAP_MAX_CLIENTS)}
               supportsBlock={router.supports(CAP_BLOCK)}
               supportsPriority={router.supports(CAP_PRIORITY)}
+              busy={isBusy}
               t={t}
               onSetPriority={handleSetPriority}
               onRequestBlock={handleRequestBlock}
               onSaveGlobalSpeed={handleSaveGlobalSpeed}
+              onSaveMaxClients={handleSaveMaxClients}
             />
           ) : tab === 2 ? (
             <WifiTab
               status={status}
+              has5g={router.model.has5g}
               supportsWifi={router.supports(CAP_WIFI)}
+              supportsWifiConfig={router.supports(CAP_WIFI_CONFIG)}
+              supportsWifiPower={router.supports(CAP_WIFI_POWER)}
+              wifiConfig={wifiConfig}
+              wifiPower={db.wifi_power}
               savedSsids={db.ssid}
               busy={isBusy}
               t={t}
               onToggleWifi={handleToggleWifi}
+              onSetWifiPower={handleSetWifiPower}
+              onApplyWifiConfig={handleApplyWifiConfig}
               onSaveSsid={handleSaveSsid}
               onCopy={(val, label) => void copyText(val, label)}
               onError={(msg) => showToast(msg, 'err')}
@@ -643,18 +909,28 @@ export function App() {
               ipv4={ipv4}
               dsl={dsl}
               dslError={dslError}
+              usage={usage}
+              usageStartDate={db.usage_start_date}
               supportsIpv4={router.supports(CAP_IPV4)}
               supportsDsl={router.supports(CAP_DSL)}
+              supportsDns={router.supports(CAP_DNS)}
+              supportsUsage={router.supports(CAP_USAGE)}
               routerUrl={router.url}
+              busy={isBusy}
               t={t}
               onCopy={(val, label) => void copyText(val, label)}
               onRefresh={() => void loadTab(router, 3, true)}
+              onApplyDns={handleApplyDns}
+              onChangeUsageStartDate={handleChangeUsageStartDate}
             />
           ) : tab === 4 ? (
             <VaultTab
+              supportsIspSetup={router.supports(CAP_ISP_SETUP)}
+              busy={isBusy}
               t={t}
               onToast={showToast}
               onCopy={(val, label) => void copyText(val, label)}
+              onApplyIsp={handleApplyIsp}
               onRequestResetConfirm={(onConfirm) =>
                 setConfirmState({
                   title: t('vault_reset_title'),

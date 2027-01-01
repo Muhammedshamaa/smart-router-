@@ -1,6 +1,7 @@
 /**
  * Local storage: device/settings database + AES-256-GCM encrypted ISP credentials vault.
- * Ported from storage.py using localStorage + Web Crypto API (PBKDF2-SHA256 + AES-256-GCM).
+ * Extended with Router Chef model selection, limits, DNS, Wi-Fi power, and usage tracking start date.
+ * Wi-Fi passwords are never persisted in localStorage.
  */
 
 import type { Lang } from './strings';
@@ -16,10 +17,14 @@ const NONCE_LEN = 12;
 
 export const MIN_SPEED_MBPS = 1;
 export const MAX_SPEED_MBPS = 1000;
+export const MIN_MAX_CLIENTS = 1;
+export const MAX_MAX_CLIENTS = 32;
 export const MIN_VAULT_PASSWORD_LENGTH = 8;
 
 export type PriorityLevel = 'low' | 'medium' | 'high';
-export type RouterBrand = 'tplink' | 'universal' | 'huawei' | 'zte';
+export type WifiPowerLevel = 'low' | 'medium' | 'high';
+export type RouterBrand = 'huawei' | 'zte' | 'tplink' | 'zyxel' | 'other' | 'universal';
+export type ThemeMode = 'light' | 'dark';
 
 export interface DeviceRecord {
   name: string;
@@ -32,11 +37,21 @@ export interface DeviceRecord {
 
 export interface RouterDb {
   lang: Lang;
+  theme: ThemeMode;
   global_speed: number;
+  max_clients: number;
+  wifi_power: WifiPowerLevel;
+  dns: {
+    primary: string;
+    secondary: string;
+  };
+  usage_start_date: string;
   devices: Record<string, DeviceRecord>;
   last: {
     brand: RouterBrand;
+    model: string;
     url: string;
+    username: string;
   };
   ssid: {
     '2g'?: string;
@@ -67,23 +82,59 @@ export interface LiveDeviceInput {
 }
 
 const JUNK_NAMES = new Set(['unknown', 'network device']);
+const VALID_BRANDS = new Set<RouterBrand>(['huawei', 'zte', 'tplink', 'zyxel', 'other', 'universal']);
+const DEFAULT_MODEL_BY_BRAND: Record<RouterBrand, string> = {
+  huawei: 'dn8245v',
+  zte: 'h188a',
+  tplink: 'vr600',
+  zyxel: 'vmg3625',
+  other: 'vn020f3',
+  universal: 'universal',
+};
+
+function defaultUsageStartDate(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  return `${y}-${m}-01`;
+}
 
 export function normalizeMac(mac: string | null | undefined): string {
   return String(mac ?? '').trim().toUpperCase().replace(/-/g, ':');
 }
 
-function clampSpeed(value: unknown): number {
+function clampInt(value: unknown, min: number, max: number, fallback: number): number {
   const num = Number(value);
-  if (!Number.isFinite(num)) return 30;
-  return Math.min(MAX_SPEED_MBPS, Math.max(MIN_SPEED_MBPS, Math.round(num)));
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(num)));
+}
+
+function isValidIsoDate(val: unknown): val is string {
+  if (typeof val !== 'string') return false;
+  return /^\d{4}-\d{2}-\d{2}$/.test(val);
+}
+
+function isValidIpv4Loose(val: unknown): val is string {
+  if (typeof val !== 'string') return false;
+  const parts = val.trim().split('.');
+  if (parts.length !== 4) return false;
+  return parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) >= 0 && Number(p) <= 255);
 }
 
 function defaultDb(): RouterDb {
   return {
     lang: 'ar',
+    theme: 'light',
     global_speed: 30,
+    max_clients: 16,
+    wifi_power: 'high',
+    dns: {
+      primary: '8.8.8.8',
+      secondary: '1.1.1.1',
+    },
+    usage_start_date: defaultUsageStartDate(),
     devices: {},
-    last: { brand: 'tplink', url: '' },
+    last: { brand: 'huawei', model: 'dn8245v', url: '', username: 'admin' },
     ssid: {},
   };
 }
@@ -121,17 +172,30 @@ function normalizeDb(raw: unknown): RouterDb {
   if (!raw || typeof raw !== 'object') return base;
   const data = raw as Record<string, unknown>;
   if (data.lang === 'ar' || data.lang === 'en') base.lang = data.lang;
-  base.global_speed = clampSpeed(data.global_speed);
+  if (data.theme === 'light' || data.theme === 'dark') base.theme = data.theme;
+  base.global_speed = clampInt(data.global_speed, MIN_SPEED_MBPS, MAX_SPEED_MBPS, 30);
+  base.max_clients = clampInt(data.max_clients, MIN_MAX_CLIENTS, MAX_MAX_CLIENTS, 16);
+  if (data.wifi_power === 'low' || data.wifi_power === 'medium' || data.wifi_power === 'high') {
+    base.wifi_power = data.wifi_power;
+  }
+  if (data.dns && typeof data.dns === 'object') {
+    const d = data.dns as Record<string, unknown>;
+    if (isValidIpv4Loose(d.primary)) base.dns.primary = d.primary.trim();
+    if (isValidIpv4Loose(d.secondary)) base.dns.secondary = d.secondary.trim();
+  }
+  if (isValidIsoDate(data.usage_start_date)) {
+    base.usage_start_date = data.usage_start_date;
+  }
   base.devices = normalizeDevices(data.devices);
   if (data.last && typeof data.last === 'object') {
     const last = data.last as Record<string, unknown>;
-    const b = String(last.brand ?? 'tplink');
+    const rawBrand = String(last.brand ?? 'huawei') as RouterBrand;
+    const brand: RouterBrand = VALID_BRANDS.has(rawBrand) ? rawBrand : 'huawei';
     base.last = {
-      brand:
-        b === 'tplink' || b === 'universal' || b === 'huawei' || b === 'zte'
-          ? b
-          : 'tplink',
+      brand,
+      model: String(last.model ?? DEFAULT_MODEL_BY_BRAND[brand]),
       url: String(last.url ?? ''),
+      username: String(last.username ?? 'admin'),
     };
   }
   if (data.ssid && typeof data.ssid === 'object') {
@@ -368,7 +432,6 @@ export function resetVault(): void {
   try {
     const existing = localStorage.getItem(VAULT_KEY);
     if (existing) {
-      // Keep only the single latest backup instead of accumulating unbounded keys
       localStorage.setItem(VAULT_BACKUP_KEY, existing);
     }
     localStorage.removeItem(VAULT_KEY);

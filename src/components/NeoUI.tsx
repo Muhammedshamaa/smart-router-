@@ -2,17 +2,17 @@ import React, { useEffect, useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 
 export const COLORS = {
-  BG: '#eef5fb',
-  INK: '#14213d',
-  MUTED: '#4a5b73',
-  YELLOW: 'rgba(255, 224, 142, 0.50)',
-  MINT: 'rgba(66, 214, 173, 0.38)',
-  CORAL: 'rgba(235, 72, 108, 0.84)',
-  SKY: 'rgba(114, 206, 245, 0.40)',
-  PURPLE: 'rgba(196, 158, 250, 0.38)',
-  GRAY: 'rgba(215, 225, 236, 0.50)',
-  WHITE: 'rgba(255, 255, 255, 0.56)',
-  BLUE: '#0a58b8',
+  BG: 'var(--bg)',
+  INK: 'var(--ink)',
+  MUTED: 'var(--muted)',
+  YELLOW: 'var(--yellow)',
+  MINT: 'var(--mint)',
+  CORAL: 'var(--coral)',
+  SKY: 'var(--sky)',
+  PURPLE: 'var(--purple)',
+  GRAY: 'var(--gray)',
+  WHITE: 'var(--white)',
+  BLUE: 'var(--blue)',
 } as const;
 
 interface CardProps {

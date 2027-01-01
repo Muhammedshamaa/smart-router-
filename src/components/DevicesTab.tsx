@@ -1,12 +1,15 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Ban,
   CheckCircle2,
   Gauge,
   LockOpen,
+  Minus,
+  Plus,
   Search,
   SlidersHorizontal,
   Smartphone,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -18,9 +21,16 @@ import {
   Pill,
   SectionTitle,
 } from './NeoUI';
-import type { DeviceRecord, PriorityLevel } from '../storage';
+import {
+  MAX_MAX_CLIENTS,
+  MIN_MAX_CLIENTS,
+  type DeviceRecord,
+  type PriorityLevel,
+} from '../storage';
 import { fmtRate, type TrafficSample } from '../routerDrivers';
 import type { TranslationKey } from '../strings';
+
+const SPEED_PRESETS = [5, 6, 10, 20, 30] as const;
 
 type DeviceFilter = 'all' | 'online' | 'blocked';
 
@@ -29,15 +39,19 @@ interface DevicesTabProps {
   traffic: Record<string, TrafficSample>;
   trafficOk: boolean;
   globalSpeed: number;
+  maxClients: number;
   myIp: string;
   hasCaps: boolean;
   supportsSpeed: boolean;
+  supportsMaxClients: boolean;
   supportsBlock: boolean;
   supportsPriority: boolean;
+  busy?: boolean;
   t: (key: TranslationKey, params?: Record<string, string | number>) => string;
   onSetPriority: (mac: string, level: PriorityLevel) => Promise<void>;
   onRequestBlock: (mac: string, block: boolean, isMe: boolean, name: string) => void;
   onSaveGlobalSpeed: (val: number) => Promise<void>;
+  onSaveMaxClients: (count: number) => Promise<void>;
 }
 
 export function DevicesTab({
@@ -45,15 +59,19 @@ export function DevicesTab({
   traffic,
   trafficOk,
   globalSpeed,
+  maxClients,
   myIp,
   hasCaps,
   supportsSpeed,
+  supportsMaxClients,
   supportsBlock,
   supportsPriority,
+  busy = false,
   t,
   onSetPriority,
   onRequestBlock,
   onSaveGlobalSpeed,
+  onSaveMaxClients,
 }: DevicesTabProps) {
   const [filter, setFilter] = useState<DeviceFilter>('all');
   const [query, setQuery] = useState('');
@@ -61,6 +79,11 @@ export function DevicesTab({
   const [speedOpen, setSpeedOpen] = useState(false);
   const [draftSpeed, setDraftSpeed] = useState(String(globalSpeed));
   const [speedError, setSpeedError] = useState('');
+  const [draftMax, setDraftMax] = useState(maxClients);
+
+  useEffect(() => {
+    setDraftMax(maxClients);
+  }, [maxClients]);
 
   const allList = useMemo(() => Object.values(devices), [devices]);
 
@@ -118,7 +141,7 @@ export function DevicesTab({
           <div className="flex items-center justify-between gap-3">
             <div className="flex flex-col gap-0.5 flex-1 min-w-0">
               <p className="text-[14px] font-bold text-[#14213d]">{t('global_speed_title')}</p>
-              <p className="text-[24px] font-bold text-[#14213d] leading-tight">
+              <p className="text-[24px] font-bold text-[#14213d] leading-tight tabular-nums">
                 {globalSpeed} {t('mbps')}
               </p>
             </div>
@@ -128,6 +151,65 @@ export function DevicesTab({
               onClick={openSpeedSheet}
             >
               {t('edit')}
+            </NeoButton>
+          </div>
+        </NeoCard>
+      )}
+
+      {supportsMaxClients && (
+        <NeoCard bg={COLORS.WHITE}>
+          <div className="flex flex-col gap-2.5">
+            <SectionTitle
+              icon={<Users size={18} />}
+              text={t('max_clients_title')}
+              bg={COLORS.SKY}
+            />
+            <p className="text-[12px] text-[#4a5b73] leading-relaxed">{t('max_clients_desc')}</p>
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                aria-label="-1"
+                disabled={draftMax <= MIN_MAX_CLIENTS}
+                onClick={() => setDraftMax((n) => Math.max(MIN_MAX_CLIENTS, n - 1))}
+                className="neo-btn p-2.5 bg-white/65 disabled:opacity-40 cursor-pointer"
+              >
+                <Minus size={18} />
+              </button>
+              <div className="flex-1 text-center">
+                <p className="text-[22px] font-bold text-[#14213d] tabular-nums leading-none">
+                  {draftMax}
+                </p>
+                <p className="text-[11px] font-medium text-[#4a5b73] tabular-nums mt-1">
+                  {counts.online} / {draftMax} {t('online')}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="+1"
+                disabled={draftMax >= MAX_MAX_CLIENTS}
+                onClick={() => setDraftMax((n) => Math.min(MAX_MAX_CLIENTS, n + 1))}
+                className="neo-btn p-2.5 bg-white/65 disabled:opacity-40 cursor-pointer"
+              >
+                <Plus size={18} />
+              </button>
+            </div>
+            <input
+              type="range"
+              min={MIN_MAX_CLIENTS}
+              max={MAX_MAX_CLIENTS}
+              step={1}
+              value={draftMax}
+              onChange={(e) => setDraftMax(Number(e.target.value))}
+              className="w-full accent-[#0a58b8] cursor-pointer h-2"
+            />
+            <NeoButton
+              bg={COLORS.MINT}
+              icon={<CheckCircle2 size={17} />}
+              disabled={busy || draftMax === maxClients}
+              onClick={() => void onSaveMaxClients(draftMax)}
+              fullWidth
+            >
+              {t('save_apply')}
             </NeoButton>
           </div>
         </NeoCard>
@@ -187,7 +269,7 @@ export function DevicesTab({
             return (
               <NeoCard
                 key={d.mac}
-                bg={d.online ? COLORS.WHITE : 'rgba(220, 230, 240, 0.34)'}
+                bg={d.online ? COLORS.WHITE : COLORS.GRAY}
                 padding="p-3"
                 onClick={clickable ? () => setSelectedMac(d.mac) : undefined}
               >
@@ -215,7 +297,7 @@ export function DevicesTab({
                   </div>
                   <div className="flex flex-col items-end gap-1 shrink-0">
                     {d.blocked ? (
-                      <Pill bg={COLORS.CORAL} color={COLORS.WHITE}>
+                      <Pill bg={COLORS.CORAL} color="#ffffff">
                         {t('blocked')}
                       </Pill>
                     ) : d.online ? (
@@ -283,7 +365,7 @@ export function DevicesTab({
                 <NeoButton
                   fullWidth
                   bg={selectedDevice.blocked ? COLORS.SKY : COLORS.CORAL}
-                  fg={selectedDevice.blocked ? COLORS.INK : COLORS.WHITE}
+                  fg={selectedDevice.blocked ? COLORS.INK : '#ffffff'}
                   icon={selectedDevice.blocked ? <LockOpen size={18} /> : <Ban size={18} />}
                   onClick={() => {
                     const mac = selectedDevice.mac;
@@ -309,9 +391,31 @@ export function DevicesTab({
           text={t('global_speed_title')}
           bg={COLORS.CORAL}
         />
-        <p className="text-[22px] font-bold text-[#14213d]">
+        <p className="text-[22px] font-bold text-[#14213d] tabular-nums">
           {Number.isFinite(draftNumeric) ? draftNumeric : globalSpeed} {t('mbps')}
         </p>
+        <div className="flex flex-col gap-1.5">
+          <p className="text-[11px] font-bold text-[#4a5b73]">{t('speed_presets')}</p>
+          <div className="grid grid-cols-5 gap-1.5">
+            {SPEED_PRESETS.map((preset) => {
+              const active = draftNumeric === preset;
+              return (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => {
+                    setDraftSpeed(String(preset));
+                    setSpeedError('');
+                  }}
+                  style={{ backgroundColor: active ? COLORS.SKY : COLORS.WHITE }}
+                  className="neo-btn !min-h-[38px] px-1 py-1.5 text-[13px] font-bold tabular-nums cursor-pointer"
+                >
+                  {preset}
+                </button>
+              );
+            })}
+          </div>
+        </div>
         <input
           type="range"
           min={1}
