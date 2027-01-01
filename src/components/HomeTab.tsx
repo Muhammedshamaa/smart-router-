@@ -20,6 +20,7 @@ import {
   Pill,
   SectionTitle,
 } from './NeoUI';
+import { DeviceAvatar } from './DeviceAvatar';
 import type { DeviceRecord } from '../storage';
 import {
   safeHttpUrl,
@@ -36,6 +37,7 @@ interface HomeTabProps {
   routerModel: RouterModelSpec;
   usage: UsageSummary | null;
   hasCaps: boolean;
+  isSimulated: boolean;
   supportsWifi: boolean;
   supportsReboot: boolean;
   supportsFactoryReset: boolean;
@@ -57,6 +59,7 @@ export function HomeTab({
   routerModel,
   usage,
   hasCaps,
+  isSimulated,
   supportsWifi,
   supportsReboot,
   supportsFactoryReset,
@@ -73,12 +76,16 @@ export function HomeTab({
 }: HomeTabProps) {
   const online = Object.values(devices)
     .filter((d) => d.online)
-    .sort((a, b) => (a.name || '~').toLowerCase().localeCompare((b.name || '~').toLowerCase()));
+    .sort((a, b) =>
+      (a.custom_name || a.name || '~')
+        .toLowerCase()
+        .localeCompare((b.custom_name || b.name || '~').toLowerCase()),
+    );
 
   const safeUrl = safeHttpUrl(routerUrl);
 
   return (
-    <div className="flex flex-col gap-2.5">
+    <div className="flex flex-col gap-2">
       <NeoCard bg={COLORS.SKY} padding="px-3.5 py-2.5">
         <div className="flex items-center justify-between gap-3">
           <div className="flex flex-col gap-0.5 flex-1 min-w-0">
@@ -94,8 +101,8 @@ export function HomeTab({
             </p>
           </div>
           <div className="flex flex-col items-center gap-1.5 shrink-0">
-            <Pill bg={COLORS.WHITE}>
-              {hasCaps ? t('mode_full') : t('mode_universal')}
+            <Pill bg={isSimulated ? COLORS.YELLOW : COLORS.MINT}>
+              {isSimulated ? t('sim_badge') : t('mode_live')}
             </Pill>
             <IconBadge bg={COLORS.MINT} sizeClass="p-2">
               <CheckCircle2 size={24} strokeWidth={2.2} />
@@ -254,19 +261,23 @@ export function HomeTab({
       />
 
       {online.length > 0 ? (
-        <div className="flex flex-col gap-2.5">
+        <div className="flex flex-col gap-2">
           {online.slice(0, 5).map((d) => (
-            <NeoCard key={d.mac} bg={COLORS.WHITE} padding="p-2.5">
+            <NeoCard key={d.mac} bg={COLORS.WHITE} padding="p-2">
               <div className="flex items-center gap-2.5">
-                <IconBadge bg={COLORS.MINT} sizeClass="p-1.5">
-                  <Smartphone size={20} />
-                </IconBadge>
+                <DeviceAvatar
+                  customName={d.custom_name}
+                  hostname={d.name}
+                  online={d.online}
+                  blocked={d.blocked}
+                  size="sm"
+                />
                 <div className="flex-1 min-w-0">
-                  <p className="text-[14px] font-bold text-[#14213d] truncate">
-                    {d.name || t('unknown_dev')}
+                  <p className="text-[13.5px] font-bold text-[#14213d] truncate leading-tight">
+                    {d.custom_name || d.name || t('unknown_dev')}
                   </p>
-                  <p className="text-[12px] text-[#4a5b73] truncate tabular-nums" dir="ltr">
-                    {d.ip}
+                  <p className="text-[11.5px] text-[#4a5b73] truncate tabular-nums leading-tight" dir="ltr">
+                    {d.custom_name && d.name ? `${d.name} · ` : ''}{d.ip}
                   </p>
                 </div>
                 <Pill bg={COLORS.MINT}>{t('online')}</Pill>

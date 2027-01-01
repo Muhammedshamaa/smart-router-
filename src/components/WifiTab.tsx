@@ -82,9 +82,13 @@ export function WifiTab({
 
   useEffect(() => {
     if (!wifiConfig) return;
-    setEditSsid(wifiConfig[editBand]?.ssid ?? savedSsids[editBand] ?? '');
+    setEditSsid(wifiConfig[editBand]?.ssid || savedSsids[editBand] || '');
     setEditHidden(wifiConfig[editBand]?.hidden ?? false);
-  }, [wifiConfig, editBand, savedSsids]);
+    if (wifiConfig[band]?.ssid) {
+      setSsid(wifiConfig[band].ssid);
+      setHidden(wifiConfig[band].hidden);
+    }
+  }, [wifiConfig, editBand, band, savedSsids]);
 
   const handleEditBandChange = (nextBand: WifiBand) => {
     setEditBand(nextBand);
@@ -122,7 +126,8 @@ export function WifiTab({
 
   const handleBandChange = (nextBand: WifiBand) => {
     setBand(nextBand);
-    setSsid(savedSsids[nextBand] ?? wifiConfig?.[nextBand]?.ssid ?? '');
+    setSsid(wifiConfig?.[nextBand]?.ssid || savedSsids[nextBand] || '');
+    setHidden(wifiConfig?.[nextBand]?.hidden ?? false);
     setPassword('');
     setSsidError('');
     setQrResult(null);

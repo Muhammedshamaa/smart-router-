@@ -11,6 +11,8 @@
  */
 
 import type { PriorityLevel, RouterBrand, RouterDb, WifiPowerLevel } from './storage';
+import { HuaweiLiveDriver, isNativeCapacitor } from './huaweiLiveDriver';
+import { TPLinkLiveDriver } from './tplinkLiveDriver';
 
 export const CAP_WIFI = 'wifi' as const;
 export const CAP_WIFI_CONFIG = 'wifi_config' as const;
@@ -313,6 +315,10 @@ const UNIVERSAL_SIM_DEVICES: UnifiedDevice[] = [
   { hostname: 'My-Phone', ipaddr: '192.168.1.10', macaddr: 'A4:83:E7:21:0F:10' },
   { hostname: 'Living-Room-TV', ipaddr: '192.168.1.15', macaddr: 'BC:F5:AC:44:91:22' },
 ];
+
+export const SIM_MACS = new Set<string>(
+  [...SIM_DEVICES, ...UNIVERSAL_SIM_DEVICES].map((d) => d.macaddr.toUpperCase()),
+);
 
 function computeUsage(startDate: string, speedMbps: number): UsageSummary {
   const now = new Date();
@@ -717,6 +723,15 @@ export function createRouterDriver(
   const model = getRouterModel(modelId, brand);
   if (model.brand === 'universal') {
     return new UniversalRouterDriver(model, url, password, username);
+  }
+  if (isNativeCapacitor()) {
+    if (model.brand === 'tplink') {
+      return new TPLinkLiveDriver(model, url, password, username);
+    }
+    if (model.brand === 'huawei') {
+      return new HuaweiLiveDriver(model, url, password, username);
+    }
+    throw new RouterError('unsupported', 'no_live_driver');
   }
   return new ManagedRouterDriver(model, url, password, username, initialDb);
 }

@@ -56,6 +56,7 @@ import {
   CAP_WIFI_CONFIG,
   CAP_WIFI_POWER,
   RouterError,
+  SIM_MACS,
   createRouterDriver,
   getLocalIp,
   type RouterDriver,
@@ -67,6 +68,7 @@ import {
   type WifiBand,
   type WifiConfigMap,
 } from './routerDrivers';
+import { isNativeCapacitor } from './huaweiLiveDriver';
 import { translate, type Lang, type TranslationKey } from './strings';
 
 const LIVE_INTERVAL_MS = 4000;
@@ -170,6 +172,9 @@ export function App() {
           if (ex.detail === 'short wifi password') return t('wifi_pass_short');
           if (ex.detail === 'bad dns') return t('dns_invalid');
           if (ex.detail === 'empty isp credentials') return t('isp_fields_required');
+        }
+        if (ex.kind === 'unsupported' && ex.detail === 'no_live_driver') {
+          return t('err_no_live_driver');
         }
         const keyMap: Record<RouterError['kind'], TranslationKey> = {
           network: 'err_network',
@@ -327,7 +332,17 @@ export function App() {
           if (drv.supports(CAP_WIFI_CONFIG)) {
             try {
               const cfg = await drv.getWifiConfig();
-              if (token === navTokenRef.current) setWifiConfig(cfg);
+              if (token === navTokenRef.current) {
+                setWifiConfig(cfg);
+                if (!drv.simulated) {
+                  setDb(
+                    updateDb((draft) => {
+                      if (cfg['2g'].ssid) draft.ssid['2g'] = cfg['2g'].ssid;
+                      if (cfg['5g'].ssid) draft.ssid['5g'] = cfg['5g'].ssid;
+                    }),
+                  );
+                }
+              }
             } catch {
               if (token === navTokenRef.current) setWifiConfig(null);
             }
@@ -452,12 +467,34 @@ export function App() {
 
     const updated = updateDb((draft) => {
       draft.last = { brand, model: drv.model.id, url: drv.url, username: drv.username };
+      if (!drv.simulated) {
+        // Purge previously cached simulation devices/SSIDs when connecting to a real router
+        for (const mac of Object.keys(draft.devices)) {
+          if (SIM_MACS.has(mac.toUpperCase())) {
+            delete draft.devices[mac];
+          }
+        }
+        if (draft.ssid['2g']?.endsWith('_2.4G')) delete draft.ssid['2g'];
+        if (draft.ssid['5g']?.endsWith('_5G')) delete draft.ssid['5g'];
+      }
     });
     setDb(updated);
     setMyIp(getLocalIp());
     setLoginMessage(null);
     setRouter(drv);
     await loadTab(drv, 0, true);
+  };
+
+  const handleRenameDevice = (mac: string, customName: string) => {
+    const clean = customName.trim();
+    const updated = updateDb((draft) => {
+      const dev = draft.devices[mac];
+      if (!dev) return;
+      if (clean) dev.custom_name = clean;
+      else delete dev.custom_name;
+    });
+    setDb(updated);
+    showToast(t('custom_name_saved'), 'ok');
   };
 
   const handleLogout = async () => {
@@ -744,6 +781,7 @@ export function App() {
 
   const isBusy = busyCount > 0;
   const hasCaps = router ? router.capabilities.size > 0 : false;
+  const isNative = isNativeCapacitor();
 
   return (
     <div className="min-h-screen glass-backdrop flex justify-center">
@@ -754,9 +792,15 @@ export function App() {
 
       <div className="w-full max-w-[460px] min-h-screen flex flex-col relative z-10">
         {/* Frosted Sticky Header */}
-        <header className="glass-header px-4 py-2.5 flex items-center justify-between gap-2 sticky top-0 z-30">
+        <header
+          className={`glass-header px-4 pb-2.5 flex items-center justify-between gap-2 sticky top-0 z-40 ${
+            isNative
+              ? 'pt-[max(2.5rem,env(safe-area-inset-top))]'
+              : 'pt-[max(0.75rem,env(safe-area-inset-top))]'
+          }`}
+        >
           <div className="flex items-center gap-2.5 flex-1 min-w-0">
-            <div className="w-8 h-8 rounded-[10px] overflow-hidden border border-white/85 shadow-[0_4px_12px_-4px_rgba(20,40,74,0.22)] shrink-0 bg-white/40">
+            <div className="w-9 h-9 rounded-[11px] overflow-hidden border border-white/85 shadow-[0_4px_12px_-4px_rgba(20,40,74,0.22)] shrink-0 bg-white/40">
               <img
                 src={routerIcon}
                 alt={t('app_title')}
@@ -768,23 +812,24 @@ export function App() {
               {t('app_title')}
             </span>
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <PWAInstallButton t={t} />
             <button
               type="button"
               onClick={handleToggleTheme}
+              aria-pressed={theme === 'dark'}
               aria-label={theme === 'dark' ? t('theme_light') : t('theme_dark')}
               title={theme === 'dark' ? t('theme_light') : t('theme_dark')}
-              className="inline-flex items-center justify-center p-2 rounded-[14px] border border-white/85 bg-white/50 backdrop-blur-md text-[#14213d] hover:bg-white/70 shadow-[0_4px_12px_-6px_rgba(20,40,74,0.2)] cursor-pointer shrink-0 transition-colors"
+              className="inline-flex items-center justify-center min-w-[42px] min-h-[42px] p-2 rounded-[14px] border border-white/85 bg-white/50 backdrop-blur-md text-[#14213d] hover:bg-white/70 active:scale-95 shadow-[0_4px_12px_-6px_rgba(20,40,74,0.2)] cursor-pointer shrink-0 transition-all touch-manipulation select-none"
             >
-              {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+              {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
             </button>
             <button
               type="button"
               onClick={handleToggleLang}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[14px] border border-white/85 bg-white/50 backdrop-blur-md text-[13px] font-bold text-[#14213d] hover:bg-white/70 shadow-[0_4px_12px_-6px_rgba(20,40,74,0.2)] cursor-pointer shrink-0 transition-colors"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3.5 py-2 rounded-[14px] border border-white/85 bg-white/50 backdrop-blur-md text-[13px] font-bold text-[#14213d] hover:bg-white/70 active:scale-95 shadow-[0_4px_12px_-6px_rgba(20,40,74,0.2)] cursor-pointer shrink-0 transition-all touch-manipulation select-none"
             >
-              <Globe size={16} />
+              <Globe size={17} />
               <span>{t('lang_btn')}</span>
             </button>
           </div>
@@ -798,13 +843,14 @@ export function App() {
         </div>
 
         {/* Main Scrollable Body */}
-        <main className={`flex-1 px-4 pt-3 ${router ? 'pb-28' : 'pb-10'}`}>
+        <main className={`flex-1 px-4 pt-3 ${router ? (isNative ? 'pb-32' : 'pb-28') : 'pb-10'}`}>
           {!router ? (
             <LoginView
               initialBrand={db.last.brand}
               initialModel={db.last.model}
               initialUrl={db.last.url}
               initialUsername={db.last.username}
+              isNative={isNative}
               message={loginMessage}
               t={t}
               onLogin={handleLogin}
@@ -851,6 +897,7 @@ export function App() {
               routerModel={router.model}
               usage={usage}
               hasCaps={hasCaps}
+              isSimulated={router.simulated}
               supportsWifi={router.supports(CAP_WIFI)}
               supportsReboot={router.supports(CAP_REBOOT)}
               supportsFactoryReset={router.supports(CAP_FACTORY_RESET)}
@@ -882,6 +929,7 @@ export function App() {
               t={t}
               onSetPriority={handleSetPriority}
               onRequestBlock={handleRequestBlock}
+              onRenameDevice={handleRenameDevice}
               onSaveGlobalSpeed={handleSaveGlobalSpeed}
               onSaveMaxClients={handleSaveMaxClients}
             />
@@ -945,7 +993,13 @@ export function App() {
 
         {/* Floating Frosted Glass Bottom Dock */}
         {router && (
-          <div className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[460px] px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] z-30 pointer-events-none">
+          <div
+            className={`fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[460px] px-3 z-30 pointer-events-none ${
+              isNative
+                ? 'pb-[max(1.5rem,env(safe-area-inset-bottom))]'
+                : 'pb-[max(0.75rem,env(safe-area-inset-bottom))]'
+            }`}
+          >
             <nav className="glass-dock pointer-events-auto rounded-[26px] px-1.5">
               <div className="grid grid-cols-5 h-[64px]">
                 {TABS.map(({ id, labelKey, Icon }) => {

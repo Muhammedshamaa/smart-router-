@@ -21,6 +21,7 @@ import {
   Pill,
   SectionTitle,
 } from './NeoUI';
+import { DeviceAvatar } from './DeviceAvatar';
 import {
   MAX_MAX_CLIENTS,
   MIN_MAX_CLIENTS,
@@ -50,6 +51,7 @@ interface DevicesTabProps {
   t: (key: TranslationKey, params?: Record<string, string | number>) => string;
   onSetPriority: (mac: string, level: PriorityLevel) => Promise<void>;
   onRequestBlock: (mac: string, block: boolean, isMe: boolean, name: string) => void;
+  onRenameDevice: (mac: string, customName: string) => void;
   onSaveGlobalSpeed: (val: number) => Promise<void>;
   onSaveMaxClients: (count: number) => Promise<void>;
 }
@@ -70,12 +72,14 @@ export function DevicesTab({
   t,
   onSetPriority,
   onRequestBlock,
+  onRenameDevice,
   onSaveGlobalSpeed,
   onSaveMaxClients,
 }: DevicesTabProps) {
   const [filter, setFilter] = useState<DeviceFilter>('all');
   const [query, setQuery] = useState('');
   const [selectedMac, setSelectedMac] = useState<string | null>(null);
+  const [draftName, setDraftName] = useState('');
   const [speedOpen, setSpeedOpen] = useState(false);
   const [draftSpeed, setDraftSpeed] = useState(String(globalSpeed));
   const [speedError, setSpeedError] = useState('');
@@ -102,17 +106,25 @@ export function DevicesTab({
       .filter((d) => {
         if (filter === 'online' && !d.online) return false;
         if (filter === 'blocked' && !d.blocked) return false;
-        if (q && !`${d.name} ${d.ip} ${d.mac}`.toLowerCase().includes(q)) return false;
+        if (q && !`${d.custom_name ?? ''} ${d.name} ${d.ip} ${d.mac}`.toLowerCase().includes(q)) return false;
         return true;
       })
       .sort((a, b) => {
         if (a.online !== b.online) return a.online ? -1 : 1;
-        return (a.name || '~').toLowerCase().localeCompare((b.name || '~').toLowerCase());
+        const an = (a.custom_name || a.name || '~').toLowerCase();
+        const bn = (b.custom_name || b.name || '~').toLowerCase();
+        return an.localeCompare(bn);
       });
   }, [allList, filter, query]);
 
   const selectedDevice = selectedMac ? devices[selectedMac] : null;
-  const clickable = supportsBlock || supportsPriority;
+  const clickable = true;
+
+  useEffect(() => {
+    if (selectedDevice) {
+      setDraftName(selectedDevice.custom_name ?? '');
+    }
+  }, [selectedDevice]);
 
   const openSpeedSheet = () => {
     setDraftSpeed(String(globalSpeed));
@@ -135,9 +147,9 @@ export function DevicesTab({
     Number.isFinite(draftNumeric) ? Math.min(Math.max(draftNumeric, 1), 100) : Math.min(Math.max(globalSpeed, 1), 100);
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-2.5">
       {supportsSpeed && (
-        <NeoCard bg={COLORS.YELLOW}>
+        <NeoCard bg={COLORS.YELLOW} padding="px-3.5 py-2.5">
           <div className="flex items-center justify-between gap-3">
             <div className="flex flex-col gap-0.5 flex-1 min-w-0">
               <p className="text-[14px] font-bold text-[#14213d]">{t('global_speed_title')}</p>
@@ -259,40 +271,40 @@ export function DevicesTab({
           </p>
         </NeoCard>
       ) : (
-        <div className="flex flex-col gap-2.5">
+        <div className="flex flex-col gap-2">
           {filtered.map((d) => {
             const isMe = Boolean(myIp) && d.ip === myIp;
-            const displayName = `${d.name || t('unknown_dev')}${
-              isMe ? ` (${t('this_device')})` : ''
-            }`;
+            const friendly = d.custom_name || d.name || t('unknown_dev');
+            const displayName = `${friendly}${isMe ? ` (${t('this_device')})` : ''}`;
             const sample = traffic[d.mac];
             return (
               <NeoCard
                 key={d.mac}
                 bg={d.online ? COLORS.WHITE : COLORS.GRAY}
-                padding="p-3"
+                padding="p-2.5"
                 onClick={clickable ? () => setSelectedMac(d.mac) : undefined}
               >
                 <div className="flex items-center gap-2.5">
-                  <IconBadge
-                    bg={d.blocked ? COLORS.CORAL : d.online ? COLORS.MINT : COLORS.GRAY}
-                    sizeClass="p-2"
-                  >
-                    <Smartphone size={20} color={d.blocked ? '#ffffff' : COLORS.INK} />
-                  </IconBadge>
+                  <DeviceAvatar
+                    customName={d.custom_name}
+                    hostname={d.name}
+                    online={d.online}
+                    blocked={d.blocked}
+                    size="md"
+                  />
                   <div className="flex-1 min-w-0 flex flex-col gap-0.5">
-                    <p className="text-[14px] font-bold text-[#14213d] truncate">
+                    <p className="text-[13.5px] font-bold text-[#14213d] truncate leading-tight">
                       {displayName}
                     </p>
                     {trafficOk && d.online && !d.blocked && (
-                      <p className="text-[12px] font-bold text-[#0a58b8]" dir="ltr">
+                      <p className="text-[11.5px] font-bold text-[#0a58b8]" dir="ltr">
                         {sample
                           ? `↓ ${fmtRate(sample.down)} | ↑ ${fmtRate(sample.up)}`
                           : '↓ … | ↑ …'}
                       </p>
                     )}
-                    <p className="text-[11px] text-[#4a5b73] truncate" dir="ltr">
-                      {d.ip} · {d.mac}
+                    <p className="text-[11px] text-[#4a5b73] truncate leading-tight" dir="ltr">
+                      {d.custom_name && d.name ? `${d.name} · ` : ''}{d.ip} · {d.mac}
                     </p>
                   </div>
                   <div className="flex flex-col items-end gap-1 shrink-0">
@@ -322,12 +334,60 @@ export function DevicesTab({
       <BottomSheet open={Boolean(selectedDevice)} onClose={() => setSelectedMac(null)}>
         {selectedDevice && (
           <>
-            <h3 className="text-[19px] font-bold text-[#14213d]">
-              {selectedDevice.name || t('unknown_dev')}
-            </h3>
-            <p className="text-[12px] text-[#4a5b73] whitespace-pre-line" dir="ltr">
-              {`IP: ${selectedDevice.ip}\nMAC: ${selectedDevice.mac}`}
-            </p>
+            <div className="flex items-center gap-3">
+              <DeviceAvatar
+                customName={selectedDevice.custom_name}
+                hostname={selectedDevice.name}
+                online={selectedDevice.online}
+                blocked={selectedDevice.blocked}
+                size="lg"
+              />
+              <div className="flex-1 min-w-0">
+                <h3 className="text-[18px] font-bold text-[#14213d] truncate">
+                  {selectedDevice.custom_name || selectedDevice.name || t('unknown_dev')}
+                </h3>
+                <p className="text-[12px] text-[#4a5b73] whitespace-pre-line" dir="ltr">
+                  {`${selectedDevice.custom_name && selectedDevice.name ? `${selectedDevice.name}\n` : ''}IP: ${selectedDevice.ip}\nMAC: ${selectedDevice.mac}`}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5 mt-1">
+              <label className="text-[12px] font-bold text-[#14213d]">
+                {t('custom_name_label')}
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={draftName}
+                  onChange={(e) => setDraftName(e.target.value)}
+                  placeholder={t('custom_name_placeholder')}
+                  className="neo-input flex-1 min-w-0 px-3 py-2 text-[13px]"
+                  maxLength={40}
+                />
+                <NeoButton
+                  bg={COLORS.MINT}
+                  className="!min-h-[40px] px-3 text-[13px] shrink-0"
+                  onClick={() => {
+                    onRenameDevice(selectedDevice.mac, draftName);
+                  }}
+                >
+                  {t('custom_name_save')}
+                </NeoButton>
+              </div>
+              {selectedDevice.custom_name && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraftName('');
+                    onRenameDevice(selectedDevice.mac, '');
+                  }}
+                  className="self-start text-[11px] font-bold text-[#c81e45] hover:underline cursor-pointer"
+                >
+                  {t('custom_name_clear')}
+                </button>
+              )}
+            </div>
 
             {supportsPriority && (
               <div className="flex flex-col gap-2 mt-1">
@@ -369,7 +429,7 @@ export function DevicesTab({
                   icon={selectedDevice.blocked ? <LockOpen size={18} /> : <Ban size={18} />}
                   onClick={() => {
                     const mac = selectedDevice.mac;
-                    const name = selectedDevice.name || t('unknown_dev');
+                    const name = selectedDevice.custom_name || selectedDevice.name || t('unknown_dev');
                     const isMe = Boolean(myIp) && selectedDevice.ip === myIp;
                     const wantBlock = !selectedDevice.blocked;
                     setSelectedMac(null);

@@ -28,6 +28,7 @@ export type ThemeMode = 'light' | 'dark';
 
 export interface DeviceRecord {
   name: string;
+  custom_name?: string;
   ip: string;
   mac: string;
   blocked: boolean;
@@ -134,7 +135,7 @@ function defaultDb(): RouterDb {
     },
     usage_start_date: defaultUsageStartDate(),
     devices: {},
-    last: { brand: 'huawei', model: 'dn8245v', url: '', username: 'admin' },
+    last: { brand: 'tplink', model: 'vr600', url: 'http://192.168.1.1', username: 'admin' },
     ssid: {},
   };
 }
@@ -155,8 +156,10 @@ function normalizeDevices(raw: unknown): Record<string, DeviceRecord> {
     } else if (e.high_priority) {
       prio = 'high';
     }
+    const customName = typeof e.custom_name === 'string' ? e.custom_name.trim() : '';
     out[mac] = {
       name,
+      ...(customName ? { custom_name: customName } : {}),
       ip: String(e.ip ?? ''),
       mac,
       blocked: Boolean(e.blocked),

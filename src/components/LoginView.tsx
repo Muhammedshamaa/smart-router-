@@ -17,6 +17,7 @@ interface LoginViewProps {
   initialModel: string;
   initialUrl: string;
   initialUsername: string;
+  isNative?: boolean;
   message?: string | null;
   t: (key: TranslationKey, params?: Record<string, string | number>) => string;
   onLogin: (
@@ -33,6 +34,7 @@ export function LoginView({
   initialModel,
   initialUrl,
   initialUsername,
+  isNative = false,
   message,
   t,
   onLogin,
@@ -117,7 +119,11 @@ export function LoginView({
             </h1>
             <p className="text-[12px] text-[#14213d]/85 truncate">{t('login_sub')}</p>
             <div className="mt-1">
-              <Pill bg={COLORS.WHITE}>{t('sim_badge')}</Pill>
+              <Pill bg={isNative && (brand === 'tplink' || brand === 'huawei') ? COLORS.MINT : COLORS.WHITE}>
+                {isNative && (brand === 'tplink' || brand === 'huawei')
+                  ? t('live_ready_badge')
+                  : t('sim_badge')}
+              </Pill>
             </div>
           </div>
         </div>
@@ -198,9 +204,15 @@ export function LoginView({
                 label={t('router_user')}
                 value={username}
                 onChange={setUsername}
+                placeholder={brand === 'tplink' ? 'admin' : undefined}
               />
             </div>
           </div>
+          {brand === 'tplink' && (
+            <p className="text-[11px] font-medium text-[#4a5b73] -mt-2 px-0.5">
+              {t('username_optional_hint')}
+            </p>
+          )}
 
           <NeoField
             label={t('router_pass')}
@@ -245,7 +257,7 @@ export function LoginView({
 
           <p className="text-[12px] text-[#4a5b73] leading-relaxed">{t('login_hint')}</p>
           <p className="text-[11px] text-[#4a5b73] leading-relaxed border-t border-[#14213d]/10 pt-2.5">
-            {t('sim_note')}
+            {isNative ? t('tplink_live_note') : t('sim_note')}
           </p>
         </form>
       </NeoCard>
