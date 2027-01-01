@@ -2,6 +2,12 @@ package com.muhammedshamaa.smartrouter.demo;
 
 public final class GatewayPolicyTest {
     public static void main(String[] args) {
+        assert GatewayPolicy.secondaryAllowed(true,false,false,1);
+        assert !GatewayPolicy.secondaryAllowed(true,false,false,0);
+        assert !GatewayPolicy.secondaryAllowed(true,false,false,2);
+        assert !GatewayPolicy.secondaryAllowed(true,true,false,1);
+        assert !GatewayPolicy.secondaryAllowed(true,false,true,1);
+        assert !GatewayPolicy.secondaryAllowed(false,false,false,1);
         byte[] phone = {10,0,1,24};
         byte[] gateway = {10,0,1,1};
         assert GatewayPolicy.onLink(phone, gateway, 24);

@@ -53,7 +53,7 @@ export default function DirectCheck({ar,verifyHome,disabled}:{ar:boolean;verifyH
   return <NeoCard bg={COLORS.WHITE} padding="p-4">
     <h2 className="font-bold">{ar?'الاتصال المباشر · تجريبي':'Direct connection · Test'}</h2>
     <p className="my-3 text-sm">{ar?'هنفحص التوافق الأول. لو نجح، هتظهر نافذة كلمة مرور الإدارة لقراءة الإصدار والأجهزة وسرعة الخط.':'Compatibility is checked before asking for the admin password to read firmware, connected devices and DSL rates.'}</p>
-    <NeoButton fullWidth bg={COLORS.MINT} disabled={disabled} onClick={verify}>{ar?'اختبر الاتصال المباشر':'Test direct connection'}</NeoButton>
+    <NeoButton fullWidth bg={COLORS.MINT} disabled={disabled} onClick={verify}>{ar?'تسجيل الدخول وقراءة الراوتر':'Sign in and read router'}</NeoButton>
     {result.state&&<div role="status" className="mt-3 text-sm">
       <p>{label}</p>
       {diagnostic&&<p className="font-bold"><bdi dir="ltr">{result.state}</bdi> · {ar?'لم تُرسل كلمة مرور.':'No password sent.'}</p>}

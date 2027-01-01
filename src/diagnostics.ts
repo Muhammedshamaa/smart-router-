@@ -45,7 +45,7 @@ export async function diagnose(route:Route,model:string,run:(step:Step)=>Promise
 }
 // Only fixed codes from this app, never strings derived from router labels or identifiers.
 export function supportText(s:Summary){
-  return ['Smart Router 9 P6',...steps.filter(k=>s.states[k]).map(k=>k+'='+s.states[k]),
+  return ['Smart Router 9 P7',...steps.filter(k=>s.states[k]).map(k=>k+'='+s.states[k]),
     'read='+s.read.join(','),'advertised='+s.actions.join(','),'conflict='+s.mismatch].join('\n');
 }
 

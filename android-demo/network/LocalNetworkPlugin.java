@@ -22,7 +22,7 @@ import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** Read the default Wi-Fi route only. No SSID, scan, login or background connections. */
+/** Monitor foreground Wi-Fi networks. Native traffic is bound to the selected network. */
 @CapacitorPlugin(name = "LocalNetwork")
 public class LocalNetworkPlugin extends Plugin {
     private final AtomicBoolean checking = new AtomicBoolean();
@@ -218,7 +218,19 @@ public class LocalNetworkPlugin extends Plugin {
         }
     }
 
-    private Snapshot snapshot() { return snapshot(manager()); }
+    private volatile ConnectivityManager.NetworkCallback wifiObserver;
+    private final java.util.Set<Network> wifiNetworks=java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private Snapshot snapshot() { return snapshot(manager(),wifiNetworks); }
+
+    @PluginMethod public void openWifiSettings(PluginCall call){
+        getActivity().runOnUiThread(()->{
+            try{
+                if(paused){call.reject("Unavailable");return;}
+                getActivity().startActivity(new android.content.Intent(android.provider.Settings.ACTION_WIFI_SETTINGS));
+                call.resolve();
+            }catch(RuntimeException unavailable){call.reject("Unavailable");}
+        });
+    }
 
     private final java.util.Map<String,WifiChoice> choices=new java.util.concurrent.ConcurrentHashMap<>();
     private static final class WifiChoice {
@@ -530,7 +542,7 @@ public class LocalNetworkPlugin extends Plugin {
     public void openReader(PluginCall call) {
         getActivity().runOnUiThread(() -> {
             try {
-                Snapshot route = snapshot();
+                Snapshot route = snapshot(manager());
                 if (!"vr600v3".equals(call.getString("profile")) || Build.VERSION.SDK_INT < 28 || paused || !route.matches(call)
                         || !"192.168.1.1".equals(route.gateway.getHostAddress())) {
                     call.reject("Reader unavailable");
@@ -548,7 +560,12 @@ public class LocalNetworkPlugin extends Plugin {
         });
     }
 
+    // The separate WebView reader must still use default Wi-Fi.
     static Snapshot snapshot(ConnectivityManager cm) {
+        return snapshot(cm,java.util.Collections.emptySet());
+    }
+
+    private static Snapshot snapshot(ConnectivityManager cm,java.util.Set<Network> candidates) {
         try {
 
             Network net = cm.getActiveNetwork();
@@ -556,7 +573,20 @@ public class LocalNetworkPlugin extends Plugin {
             NetworkCapabilities caps = cm.getNetworkCapabilities(net);
             if (caps == null) return new Snapshot("offline");
             if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return new Snapshot("vpn");
-            if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return new Snapshot("notWifi");
+            Network primary=net;
+            if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                Network[] available=candidates.toArray(new Network[0]);
+                if(!GatewayPolicy.secondaryAllowed(caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
+                        caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN),caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),available.length))
+                    return new Snapshot(available.length>1?"ambiguous":"notWifi");
+                net=available[0];
+                NetworkCapabilities local=cm.getNetworkCapabilities(net);
+                if(local==null||!local.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)||
+                   local.hasTransport(NetworkCapabilities.TRANSPORT_VPN)||!local.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)||
+                   !local.hasCapability(NetworkCapabilities.NET_CAPABILITY_TRUSTED)||
+                   !local.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED))
+                    return new Snapshot("notWifi");
+            }
             LinkProperties props = cm.getLinkProperties(net);
             if (props == null) return new Snapshot("noRoute");
             for (RouteInfo route : props.getRoutes()) {
@@ -568,7 +598,8 @@ public class LocalNetworkPlugin extends Plugin {
                     if (!(phone instanceof Inet4Address) || !phone.isSiteLocalAddress()
                             || gateway.equals(phone)) continue;
                     if (!GatewayPolicy.onLink(phone.getAddress(), gateway.getAddress(), link.getPrefixLength())) continue;
-                    if (!net.equals(cm.getActiveNetwork())) return new Snapshot("offline");
+                    if (!primary.equals(cm.getActiveNetwork())) return new Snapshot("offline");
+                    if(!primary.equals(net)&&(!candidates.contains(net)||candidates.size()!=1))return new Snapshot("notWifi");
                     return new Snapshot("ready", net, gateway, phone.getHostAddress());
                 }
             }
@@ -584,6 +615,7 @@ public class LocalNetworkPlugin extends Plugin {
         JSObject data=route.json();
         if(route.network!=null){
             try {
+                data.put("localWifi",!route.network.equals(manager().getActiveNetwork()));
                 NetworkCapabilities caps=manager().getNetworkCapabilities(route.network);
                 if(caps!=null){
                     data.put("internet",caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)?"portal":
@@ -651,6 +683,24 @@ public class LocalNetworkPlugin extends Plugin {
             @Override public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) { changed(); }
             @Override public void onLinkPropertiesChanged(Network network, LinkProperties props) { changed(); }
         };
+        if(wifiObserver==null){
+            wifiObserver=new ConnectivityManager.NetworkCallback(){
+                private void update(Network net,boolean present){
+                    if(paused||wifiObserver!=this)return;
+                    if(present)wifiNetworks.add(net);else wifiNetworks.remove(net);
+                    bridge.triggerWindowJSEvent("routerNetworkChanged");
+                }
+                @Override public void onAvailable(Network n){update(n,true);}
+                @Override public void onLost(Network n){update(n,false);}
+                @Override public void onLinkPropertiesChanged(Network n,LinkProperties p){update(n,true);}
+            };
+            try{
+                android.net.NetworkRequest request=new android.net.NetworkRequest.Builder()
+                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build();
+                manager().registerNetworkCallback(request,wifiObserver);
+            }catch(RuntimeException unavailable){wifiObserver=null;}
+        }
         try { manager().registerDefaultNetworkCallback(observer); }
         catch (RuntimeException ignored) { observer = null; } // Manual refresh remains available.
     }
@@ -658,6 +708,10 @@ public class LocalNetworkPlugin extends Plugin {
     @Override
     protected void handleOnPause() {
         paused = true;
+        ConnectivityManager.NetworkCallback wifi=wifiObserver;
+        wifiObserver=null;
+        if(wifi!=null)try{manager().unregisterNetworkCallback(wifi);}catch(RuntimeException ignored){}
+        wifiNetworks.clear();
         RouterOsTransport active=ros;
         if(active!=null)active.close();
         choices.clear();

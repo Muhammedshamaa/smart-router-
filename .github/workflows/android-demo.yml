@@ -55,11 +55,11 @@ jobs:
         working-directory: android-demo/android
         run: bash gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease :app:bundleRelease
       - name: Label the debug APK for testing only
-        run: cp android-demo/android/app/build/outputs/apk/debug/app-debug.apk Smart-Router-9-preview6-debug-testing-only.apk
+        run: cp android-demo/android/app/build/outputs/apk/debug/app-debug.apk Smart-Router-9-preview7-debug-testing-only.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Smart-Router-9-preview6-debug-testing-only
-          path: Smart-Router-9-preview6-debug-testing-only.apk
+          name: Smart-Router-9-preview7-debug-testing-only
+          path: Smart-Router-9-preview7-debug-testing-only.apk
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@v4
@@ -70,7 +70,7 @@ jobs:
           retention-days: 2
       - uses: actions/upload-artifact@v4
         with:
-          name: Smart-Router-9-preview6-unsigned
+          name: Smart-Router-9-preview7-unsigned
           path: |
             android-demo/android/app/build/outputs/apk/release/app-release-unsigned.apk
             android-demo/android/app/build/outputs/bundle/release/app-release.aab
@@ -90,7 +90,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: Smart-Router-9-preview6-debug-testing-only
+          name: Smart-Router-9-preview7-debug-testing-only
       - uses: actions/download-artifact@v4
         with:
           name: android-instrumentation

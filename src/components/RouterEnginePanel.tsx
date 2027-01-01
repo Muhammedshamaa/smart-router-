@@ -22,7 +22,7 @@ export function RouterEnginePanel({route,model,ar,choose,onConflict}:Props){
     const session=routerSession(androidNetwork()!,route,model);
     engine.current=session;
     return ()=>{session.close();engine.current=null};
-  },[route,model]);
+  },[route.networkId,route.phone,route.gateway,model]);
   async function run(method:Parameters<ReturnType<typeof routerSession>['run']>[0],change?:WifiChange,mode?:OsMode){
     const session=engine.current;
     if(!session||pending)throw Error('unavailable');
@@ -72,6 +72,7 @@ export function RouterEnginePanel({route,model,ar,choose,onConflict}:Props){
   const features=[caps.wan&&(ar?'حالة الاتصال':'WAN'),caps.dsl&&(ar?'سرعة الخط':'DSL rates'),
     caps.counters&&(ar?'عدادات الشبكة':'Network counters')].filter(Boolean);
   return <div className="grid gap-3">
+    {caps.access==='vr600v3'&&<DirectCheck ar={ar} disabled={pending} verifyHome={()=>run('verifyHome')}/>}
     {caps.upnp&&!caps.mismatch&&<CompatibilityReport ar={ar} pending={pending} start={check} value={summary} step={step} failed={failed}/>}
     {caps.upnp?<GatewayStatus ar={ar} read={discover} data={reading} disabled={pending}/>:
       <p>{ar?'فحص البوابة فقط على هذا العنوان.':'Gateway check only at this address.'}</p>}
@@ -95,6 +96,6 @@ export function RouterEnginePanel({route,model,ar,choose,onConflict}:Props){
       execute={mode=>run(mode?'manageOs':'restartGateway',undefined,mode)}/>}
     {caps.access==='zte'&&<HiLinkStatus zte ar={ar} disabled={pending} readStatus={()=>run('readZte')}/>}
     {caps.access==='hilink'&&<HiLinkStatus ar={ar} disabled={pending} readStatus={()=>run('readHiLink')}/>}
-    {caps.access==='vr600v3'&&<DirectCheck ar={ar} disabled={pending} verifyHome={()=>run('verifyHome')}/>}
+
   </div>
 }
