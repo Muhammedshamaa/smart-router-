@@ -1,6 +1,10 @@
 import {COLORS,NeoButton} from './NeoUI';
 
 const labels=[
+ ['DHCPServerEnable','خدمة DHCP','DHCP server',''],
+ ['MinAddress','أول عنوان DHCP','First DHCP address',''],
+ ['MaxAddress','آخر عنوان DHCP','Last DHCP address',''],
+ ['SubnetMask','قناع الشبكة','Subnet mask',''],
  ['HardwareVersion','إصدار الجهاز','Hardware version',''],
  ['SoftwareVersion','إصدار البرنامج الثابت','Firmware version',''],
  ['HostNumberOfEntries','سجلات الأجهزة','Host entries',''],
@@ -20,7 +24,7 @@ const labels=[
  ['TotalBytesReceived','عداد التنزيل','Received counter','MB'],
  ['TotalBytesSent','عداد الرفع','Sent counter','MB'],
 ] as const;
-const arabic:Record<string,string>={Connected:'متصل',Disconnected:'غير متصل',Up:'يعمل',Down:'متوقف',Initializing:'بدء التشغيل',Connecting:'جارٍ الاتصال',Authenticating:'التحقق',Disconnecting:'جارٍ الفصل',Unavailable:'غير متاح',PendingDisconnect:'بانتظار الفصل'};
+const arabic:Record<string,string>={Enabled:'مفعّلة',Disabled:'متوقفة',Connected:'متصل',Disconnected:'غير متصل',Up:'يعمل',Down:'متوقف',Initializing:'بدء التشغيل',Connecting:'جارٍ الاتصال',Authenticating:'التحقق',Disconnecting:'جارٍ الفصل',Unavailable:'غير متاح',PendingDisconnect:'بانتظار الفصل'};
 function display(raw:string,unit:string,ar:boolean){
   if(!unit)return ar&&Object.prototype.hasOwnProperty.call(arabic,raw)?arabic[raw]:raw;
   if(unit==='min')return Math.floor(Number(raw)/60)+(ar?' دقيقة':' min');

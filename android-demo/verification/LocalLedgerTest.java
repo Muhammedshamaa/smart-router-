@@ -84,7 +84,7 @@ public class LocalLedgerTest {
 
     @Test public void ledgerRoundTripAndIdentity() throws Exception {
         Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
-        assertTrue(context.getPackageName().endsWith(".engine93"));
+        assertTrue(context.getPackageName().endsWith(".engine94"));
         LocalLedger first=new LocalLedger(context);
         assertEquals("",first.transfer("load",""));
         String raw="{\"addresses\":[\"02AA00000001\",\"02AA00000002\"],\"devices\":[[],[]]}";
@@ -100,5 +100,56 @@ public class LocalLedgerTest {
         assertFalse(context.getSharedPreferences("traffic-v1",0).getString("journal","").contains("مثال"));
         assertEquals("ok",second.transfer("clear",""));
         assertEquals("",first.transfer("load",""));
+    }
+    static final class Sim implements RouterOs.Rest {
+        JSONObject rule;
+        boolean dynamic,lost;
+        int writes;
+        public String request(String method,String path,JSONObject body)throws Exception{
+            if(method.equals("GET")){
+                if(path.startsWith("system/resource?"))return "{'platform':'MikroTik','version':'7.18'}";
+                if(path.startsWith("interface/wifi?"))return "[{'.id':'*1','name':'wifi1','disabled':'false','security.authentication-types':'wpa2-psk'}]";
+                if(path.startsWith("ip/dhcp-server/lease?"))return "[{'status':'bound','active-address':'192.168.88.8','address':'192.168.88.8','active-mac-address':'02:11:22:33:44:55','mac-address':'02:11:22:33:44:55','dynamic':'"+dynamic+"'}]";
+                if(path.startsWith("queue/simple?")||path.startsWith("interface/wifi/access-list?"))return rule==null?"[]":"["+rule+"]";
+                throw new AssertionError(path);
+            }
+            writes++;
+            if(lost)throw new java.io.IOException();
+            if(method.equals("PUT"))rule=body.put(".id","*AB").put("disabled","false");
+            else if(method.equals("DELETE")){assertTrue(path.endsWith("/*AB"));rule=null;}
+            else if(method.equals("PATCH")){assertEquals("interface/wifi/*1",path);assertEquals("Example99",body.getString("security.passphrase"));}
+            else assertEquals("system/reboot",path);
+            return "";
+        }
+        RouterOs session(){return new RouterOs(this,"192.168.88.5","192.168.88.1");}
+    }
+    @Test public void routerOsWifiAndLimits()throws Exception{
+        Sim s=new Sim();
+        String m="02:11:22:33:44:55";
+        assertTrue(s.session().run("list","","","").contains(m));
+        assertEquals("verified",s.session().run("block",m,"",""));
+        assertEquals("reject",s.rule.getString("action"));
+        assertEquals("verified",s.session().run("unblock",m,"",""));
+        assertEquals("verified",s.session().run("limit",m,"512","4096"));
+        assertEquals("512000/4096000",s.rule.getString("max-limit"));
+        assertEquals("verified",s.session().run("unlimit",m,"",""));
+        assertEquals("accepted",s.session().run("key","wifi1","Example99","Example99"));
+        assertEquals("accepted",s.session().run("reboot","","",""));
+        assertEquals(6,s.writes);
+    }
+    @Test public void routerOsRefusesUnsafeTargetsAndNeverRetries()throws Exception{
+        Sim s=new Sim();
+        String m="02:11:22:33:44:55";
+        s.dynamic=true;
+        assertEquals("static",s.session().run("limit",m,"2","3"));
+        assertEquals("invalid",new RouterOs(s,"192.168.88.8","192.168.88.1").run("block",m,"",""));
+        assertEquals("invalid",s.session().run("key","wifi1","test","test"));
+        s.rule=new JSONObject().put("comment","existing");
+        assertEquals("conflict",s.session().run("block",m,"",""));
+        assertEquals("missing",s.session().run("unblock",m,"",""));
+        assertEquals(0,s.writes);
+        s.lost=true;
+        assertEquals("unconfirmed",s.session().run("reboot","","",""));
+        assertEquals(1,s.writes);
     }
 }

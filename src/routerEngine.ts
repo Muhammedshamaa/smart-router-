@@ -8,7 +8,8 @@ export function validSsid(s:string){
   return s.length>0 && s.trim()===s && new TextEncoder().encode(s).length<=32 &&
     !/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\uFFFE\uFFFF]/u.test(s);
 }
-type Method = 'wifiRead'|'clientsRead'|'wifiChange'|'homeReport'|'lineReport'|'readHiLink'|'verifyHome';
+export type OsMode='list'|'block'|'unblock'|'key'|'limit'|'unlimit'|'reboot';
+type Method = 'manageOs'|'restartGateway'|'wifiRead'|'clientsRead'|'wifiChange'|'homeReport'|'lineReport'|'readHiLink'|'verifyHome';
 const normalize=(s:string)=>s.trim().toUpperCase().replace(/[ _-]+/g,'');
 const aliases=new Map<string,string>();
 for(const p of profiles){
@@ -74,18 +75,22 @@ export function routerSession(bridge:Bridge,route:Route,model:string){
     return !closed && fresh.state==='ready' && fresh.phone===phone &&
       fresh.gateway===gateway && fresh.networkId===networkId;
   }
-  async function run(method:Method,ar:boolean,change?:WifiChange):Promise<unknown>{
+  async function run(method:Method,ar:boolean,change?:WifiChange,mode?:OsMode):Promise<unknown>{
     if(closed||pending)throw Error('unavailable');
     const caps=capabilities(route,model,report);
-    const wifi=['wifiRead','clientsRead','wifiChange'].includes(method);
+    const wifi=['restartGateway','wifiRead','clientsRead','wifiChange'].includes(method);
     if(method==='wifiChange' && (!change || !change.choice ||
       !(change.field==='ssid'?validSsid(change.value):change.field==='visible'&&/^[01]$/.test(change.value))))throw Error('invalid');
-    if(!(wifi&&caps.upnp&&!caps.mismatch || (method==='homeReport'||method==='lineReport')&&caps.upnp || method==='verifyHome'&&caps.access==='vr600v3' ||
+    const os=method==='manageOs'&&model==='routeros'&&!caps.mismatch&&mode&&
+      ['list','block','unblock','key','limit','unlimit','reboot'].includes(mode);
+    if(!(os||wifi&&caps.upnp&&!caps.mismatch || (method==='homeReport'||method==='lineReport')&&caps.upnp || method==='verifyHome'&&caps.access==='vr600v3' ||
         method==='readHiLink'&&caps.access==='hilink'))throw Error('unsupported');
     pending=true;
     try{
       if(!await current())throw Error('changed');
       const args:Record<string,string>={phone,gateway,networkId};
+      if(method==='restartGateway')args.language=ar?'ar':'en';
+      if(os)Object.assign(args,{mode,profile:model,language:ar?'ar':'en'});
       if(method==='verifyHome')Object.assign(args,{profile:model,language:ar?'ar':'en'});
       if(method==='wifiChange'&&change){
         const {choice,field,value}=change;

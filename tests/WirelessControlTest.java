@@ -7,7 +7,7 @@ import java.util.Map;
 public class WirelessControlTest implements GatewayReport.Link {
     String ssid="Home", shown="1";
     boolean lost,readonly;
-    int writes;
+    int writes,reboots;
     WirelessControl open()throws IOException{
         return new WirelessControl("192.168.1.1",this,URI.create("http://192.168.1.1:49000/root"));
     }
@@ -17,16 +17,17 @@ public class WirelessControlTest implements GatewayReport.Link {
     public String read(URI uri,String action,String request)throws IOException{
         assert uri.getHost().equals("192.168.1.1");
         if(uri.getPath().equals("/root"))return "<root><device><deviceType>urn:dslforum-org:device:InternetGatewayDevice:1</deviceType><UDN>test</UDN><serviceList>"+
-            service("WLANConfiguration","http://192.168.1.2/w")+service("WLANConfiguration","/w")+service("Hosts","/h")+"</serviceList></device></root>";
+            service("WLANConfiguration","http://192.168.1.2/w")+service("WLANConfiguration","/w")+service("Hosts","/h")+service("DeviceConfig","/cfg")+"</serviceList></device></root>";
         if(uri.getPath().equals("/spec")){
             String actions="";
-            for(String name:"GetSSID SetSSID GetBeaconAdvertisement SetBeaconAdvertisement GetGenericHostEntry GetHostNumberOfEntries".split(" "))
+            for(String name:"Reboot GetSSID SetSSID GetBeaconAdvertisement SetBeaconAdvertisement GetGenericHostEntry GetHostNumberOfEntries".split(" "))
                 if(!readonly||!name.startsWith("Set"))actions+="<action><name>"+name+"</name></action>";
             return "<scpd><actionList>"+actions+"</actionList></scpd>";
         }
         String[] parts=action.split("#");
         String out="";
         switch(parts[1]){
+            case "Reboot":assert uri.getPath().equals("/cfg");reboots++;break;
             case "GetSSID":out="<NewSSID>"+ssid+"</NewSSID>";break;
             case "GetBeaconAdvertisement":out="<NewBeaconAdvertisementEnabled>"+shown+"</NewBeaconAdvertisementEnabled>";break;
             case "SetSSID":
@@ -49,6 +50,7 @@ public class WirelessControlTest implements GatewayReport.Link {
         WirelessControlTest fake=new WirelessControlTest();
         WirelessControl w=fake.open();
         assert w.size()==1;
+        assert w.restart().equals("accepted") && w.restart().equals("unsupported") && fake.reboots==1;
         WirelessControl.Radio radio=w.read(0);
         for(String invalid:new String[]{"","Home"," x","a\nb","\u202e","ب".repeat(17)})
             assert w.apply(radio,"ssid",invalid).equals("invalid");

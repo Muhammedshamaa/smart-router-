@@ -29,6 +29,132 @@ public class LocalNetworkPlugin extends Plugin {
     private ConnectivityManager.NetworkCallback observer;
     private volatile Socket pending;
     private volatile boolean paused;
+    private volatile RouterOsTransport ros;
+    private static android.widget.EditText entry(android.widget.LinearLayout form,String hint,boolean secret){
+        android.widget.EditText input=new android.widget.EditText(form.getContext());
+        input.setHint(hint);
+        input.setSingleLine(true);
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|(secret?android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD:android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS));
+        input.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        input.setSaveEnabled(false);
+        input.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        form.addView(input);
+        return input;
+    }
+    @PluginMethod public void manageOs(PluginCall call){
+        Snapshot route=snapshot();
+        String mode=call.getString("mode");
+        if(paused||!route.matches(call)||!"routeros".equals(call.getString("profile"))||mode==null||
+           !mode.matches("list|key|block|unblock|limit|unlimit|reboot")||!checking.compareAndSet(false,true)){
+            call.reject("Unavailable");return;
+        }
+        getActivity().runOnUiThread(()->{
+            try{
+                if(paused||!snapshot().matches(call)){wifiResult(call,"changed");return;}
+                boolean ar="ar".equals(call.getString("language"));
+                String host=route.gateway.getHostAddress();
+                boolean key=mode.equals("key"),limit=mode.equals("limit");
+                String title;
+                switch(mode){
+                    case "key":title=ar?"تغيير كلمة سر الواي فاي":"Change Wi-Fi password";break;
+                    case "limit":title=ar?"تحديد سرعة عنوان ثابت":"Limit a static lease";break;
+                    case "unlimit":title=ar?"إزالة حد السرعة":"Remove speed limit";break;
+                    case "block":title=ar?"منع اتصال واي فاي":"Reject Wi-Fi association";break;
+                    case "unblock":title=ar?"إزالة حظر الواي فاي":"Remove Wi-Fi block";break;
+                    case "reboot":title=ar?"إعادة تشغيل الراوتر":"Restart router";break;
+                    default:title=ar?"عرض أجهزة DHCP":"List DHCP clients";
+                }
+                android.widget.ScrollView scroll=new android.widget.ScrollView(getActivity());
+                android.widget.LinearLayout form=new android.widget.LinearLayout(getActivity());
+                form.setOrientation(android.widget.LinearLayout.VERTICAL);form.setPadding(35,16,35,16);
+                scroll.addView(form);
+                android.widget.TextView info=new android.widget.TextView(getActivity());
+                info.setText("RouterOS 7 · https://"+host+"\n"+(ar?"استخدم حسابك على الراوتر الذي تديره فقط. لن نحفظ كلمة السر.":"Use your own managed router only. Passwords are not saved."));
+                form.addView(info);
+                android.widget.EditText user=entry(form,ar?"حساب الإدارة":"Admin user",false);
+                android.widget.EditText pass=entry(form,ar?"كلمة مرور الإدارة":"Admin password",true);
+                android.widget.EditText target=mode.matches("list|reboot")?null:entry(form,key?(ar?"اسم الواجهة مثل wifi1":"Interface e.g. wifi1"):"MAC · AA:BB:CC:DD:EE:FF",false);
+                android.widget.EditText a=key||limit?entry(form,key?(ar?"كلمة سر الشبكة الجديدة":"New Wi-Fi password"):(ar?"الرفع بالكيلوبت/ثانية":"Upload kbps"),key):null;
+                android.widget.EditText b=key||limit?entry(form,key?(ar?"تأكيد كلمة السر الجديدة":"Repeat Wi-Fi password"):(ar?"التنزيل بالكيلوبت/ثانية":"Download kbps"),key):null;
+                prompt=new android.app.AlertDialog.Builder(getActivity()).setTitle(title).setView(scroll)
+                    .setOnCancelListener(d->wifiResult(call,"cancel")).setNegativeButton(android.R.string.cancel,(d,w)->d.cancel())
+                    .setPositiveButton(ar?"متابعة":"Continue",(d,w)->{
+                        String u=user.getText().toString(),p=pass.getText().toString(),t=target==null?"":target.getText().toString().trim();
+                        String first=a==null?"":a.getText().toString(),second=b==null?"":b.getText().toString();
+                        pass.setText("");if(key){a.setText("");b.setText("");}
+                        if(!u.matches("[a-zA-Z0-9@._-]{1,64}")||p.isEmpty()||p.length()>256||
+                           (key&&(!RouterOs.key(first)||!first.equals(second)||!t.matches("[A-Za-z0-9_-]{1,32}")))||
+                           (target!=null&&!key&&!RouterOs.mac(t))||(limit&&(!RouterOs.rate(first)||!RouterOs.rate(second)))){
+                            wifiResult(call,"invalid");return;
+                        }
+                        Runnable start=()->new Thread(()->{
+                            String status="unavailable";
+                            try{
+                                if(paused||!snapshot().matches(call))throw new IOException();
+                                ros=new RouterOsTransport(route.network,host,u,p,()->!paused&&snapshot().matches(call));
+                                status=new RouterOs(ros,route.phone,host).run(mode,t,first,second);
+                                if(paused||!snapshot().matches(call))status="unconfirmed";
+                            }catch(javax.net.ssl.SSLException denied){status="tls";}
+                            catch(GatewayReport.Restricted denied){status="restricted";}
+                            catch(Exception error){status="unavailable";}
+                            finally{
+                                if(ros!=null)ros.close();
+                                ros=null;
+                                if(status.startsWith("list:")){
+                                    JSObject out=new JSObject();out.put("state","ok");out.put("clients",status.substring(5));
+                                    checking.set(false);call.resolve(out);
+                                }else wifiResult(call,status);
+                            }
+                        },"ManageRouterOs").start();
+                        if(mode.equals("list")){start.run();return;}
+                        prompt=new android.app.AlertDialog.Builder(getActivity()).setTitle(title)
+                            .setMessage(host+"\n"+t+(limit?"\n↑ "+first+" kbps   ↓ "+second+" kbps":"")+"\n"+
+                                (ar?"قد ينقطع الاتصال. راجع الهدف قبل التأكيد.":"Devices may disconnect. Verify the target before confirming."))
+                            .setNegativeButton(android.R.string.cancel,(x,y)->x.cancel()).setOnCancelListener(x->wifiResult(call,"cancel"))
+                            .setPositiveButton(ar?"تنفيذ مرة واحدة":"Apply once",(x,y)->start.run()).create();
+                        prompt.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+                        prompt.show();
+                    }).create();
+                prompt.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+                prompt.show();
+            }catch(RuntimeException e){wifiResult(call,"unavailable");}
+        });
+    }
+
+    @PluginMethod public void restartGateway(PluginCall call){
+        Snapshot route=snapshot();
+        if(paused||!route.matches(call)||!HiLink.allowed(route.gateway.getHostAddress())||!checking.compareAndSet(false,true)){
+            call.reject("Unavailable");return;
+        }
+        getActivity().runOnUiThread(()->{
+            try{
+                if(paused||!snapshot().matches(call)){wifiResult(call,"changed");return;}
+                boolean ar="ar".equals(call.getString("language"));
+                prompt=new android.app.AlertDialog.Builder(getActivity())
+                    .setTitle(ar?"إعادة تشغيل الراوتر؟":"Restart router?")
+                    .setMessage("TR-064 · HTTP · "+route.gateway.getHostAddress()+"\n"+(ar?
+                        "سيُرسل أمر واحد إذا أعلن الراوتر دعمه. هينقطع الاتصال عن كل الأجهزة مؤقتًا. أكّد فقط على شبكة موثوقة تديرها.":
+                        "One request if supported. All devices will temporarily disconnect. Confirm only on a trusted network you manage."))
+                    .setNegativeButton(android.R.string.cancel,(d,w)->d.cancel()).setOnCancelListener(d->wifiResult(call,"cancel"))
+                    .setPositiveButton(ar?"إعادة التشغيل":"Restart",(d,w)->new Thread(()->{
+                        String status="unsupported";
+                        try{
+                            homeGateway=new HomeGateway(route.network,route.gateway,()->!paused&&snapshot().matches(call));
+                            status=homeGateway.wireless().restart();
+                        }catch(GatewayReport.Restricted denied){status="restricted";}
+                        catch(Exception unavailable){status="unsupported";}
+                        finally{
+                            if(homeGateway!=null)homeGateway.close();
+                            homeGateway=null;
+                            choices.clear();
+                            wifiResult(call,status);
+                        }
+                    },"HomeRestart").start()).create();
+                prompt.show();
+            }catch(RuntimeException failure){wifiResult(call,"unavailable");}
+        });
+    }
+
 
     static android.content.ClipData sensitiveClip(String value) {
         android.content.ClipData clip = android.content.ClipData.newPlainText("Smart Router", value);
@@ -515,6 +641,8 @@ public class LocalNetworkPlugin extends Plugin {
     @Override
     protected void handleOnPause() {
         paused = true;
+        RouterOsTransport active=ros;
+        if(active!=null)active.close();
         choices.clear();
         HomeGateway runningReport=homeGateway;
         if(runningReport!=null)runningReport.close();

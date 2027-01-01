@@ -5,6 +5,7 @@ type Access='basic'|'vr600v3'|'hilink';
 type Profile={id:string;name:string;providers:readonly Provider[];access:Access};
 export const profiles:Profile[]=[
   {id:'generic',name:'',providers:[],access:'basic'},
+  {id:'routeros',name:'MikroTik RouterOS 7',providers:[],access:'basic'},
   {id:'h188a',name:'ZTE ZXHN H188A',providers:['WE','Orange'],access:'basic'},
   {id:'h188av2',name:'ZTE ZXHN H188A V2',providers:['Vodafone'],access:'basic'},
   {id:'dg8045',name:'Huawei DG8045',providers:['Vodafone'],access:'basic'},

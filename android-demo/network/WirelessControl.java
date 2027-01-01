@@ -13,7 +13,7 @@ final class WirelessControl {
     private static final String PREFIX="urn:dslforum-org:service:";
     private final Link link;
     private final List<Service> radios=new ArrayList<>();
-    private Service hosts;
+    private Service hosts,config;
     private final String identity;
 
     private static final class Service {
@@ -58,7 +58,8 @@ final class WirelessControl {
             Element item=(Element)items.item(i);
             String type=child(item,"serviceType");
             boolean wlan=type.equals(PREFIX+"WLANConfiguration:1");
-            if(wlan?radios.size()>=4:(!type.equals(PREFIX+"Hosts:1")||hosts!=null))continue;
+            boolean deviceConfig=type.equals(PREFIX+"DeviceConfig:1");
+            if(deviceConfig?config!=null:wlan?radios.size()>=4:(!type.equals(PREFIX+"Hosts:1")||hosts!=null))continue;
             String path=child(item,"controlURL"), descriptor=child(item,"SCPDURL");
             if(path.isEmpty()||descriptor.isEmpty())continue;
             try{
@@ -70,7 +71,7 @@ final class WirelessControl {
                 NodeList list=scpd.getElementsByTagNameNS("*","action");
                 for(int k=0;k<Math.min(256,list.getLength());k++)actions.add(child((Element)list.item(k),"name"));
                 Service service=new Service(target,type,actions);
-                if(wlan)radios.add(service);else hosts=service;
+                if(deviceConfig)config=service;else if(wlan)radios.add(service);else hosts=service;
             }catch(Restricted denied){throw denied;}
             catch(IOException|IllegalArgumentException ignored){ /* Skip malformed or unavailable service. */ }
         }
@@ -94,6 +95,14 @@ final class WirelessControl {
         if("1".equals(s)||"true".equalsIgnoreCase(s))return "1";
         if("0".equals(s)||"false".equalsIgnoreCase(s))return "0";
         return "";
+    }
+    String restart(){
+        if(config==null||!config.actions.contains("Reboot"))return "unsupported";
+        Service current=config;
+        config=null;
+        try{call(current,"Reboot",null,null);return "accepted";}
+        catch(Restricted denied){return "restricted";}
+        catch(IOException lost){return "unconfirmed";}
     }
     int size(){return radios.size();}
     Radio read(int index)throws IOException{

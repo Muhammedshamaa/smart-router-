@@ -90,7 +90,16 @@ final class GatewayReport {
             for(String field:fields){
                 String value=child(reply,"New"+field);
                 if(protocol==Protocol.TR064 && value.isEmpty())value=child(reply,field);
-                if(field.equals("HardwareVersion") || field.equals("SoftwareVersion")){
+                if(field.equals("DHCPServerEnable")){
+                    if(value.matches("1|true"))result.put(field,"Enabled");
+                    if(value.matches("0|false"))result.put(field,"Disabled");
+                }else if(field.matches("MinAddress|MaxAddress|SubnetMask")){
+                    if(value.matches("([0-9]{1,3}[.]){3}[0-9]{1,3}")){
+                        boolean valid=true;
+                        for(String octet:value.split("[.]"))if(Integer.parseInt(octet)>255)valid=false;
+                        if(valid)result.put(field,value);
+                    }
+                }else if(field.equals("HardwareVersion") || field.equals("SoftwareVersion")){
                     if(value.matches("[A-Za-z0-9 ._()+/-]{1,96}"))result.put(field,value);
                 }else if(field.equals("HostNumberOfEntries") || field.startsWith("TotalAssociations")){
                     if(value.matches("[0-9]{1,5}") && Integer.parseInt(value)<=65535)result.put(field,value);
@@ -125,7 +134,7 @@ final class GatewayReport {
         Set<String> used=new HashSet<>();
         Set<URI> wireless=new HashSet<>();
         String kinds="WANCommonInterfaceConfig|WANIPConnection|WANPPPConnection|WANDSLInterfaceConfig";
-        if(protocol==Protocol.TR064)kinds+="|DeviceInfo|Hosts|WLANConfiguration";
+        if(protocol==Protocol.TR064)kinds+="|DeviceInfo|Hosts|WLANConfiguration|LANHostConfigManagement";
         for(int i=0;i<Math.min(64,services.getLength());i++){
             Element svc=(Element)services.item(i);
             String type=child(svc,"serviceType"), path=child(svc,"controlURL");
@@ -142,6 +151,8 @@ final class GatewayReport {
             }
             if(!used.add(kind))continue;
             switch(kind){
+                case "LANHostConfigManagement":
+                    get(target,type,"GetInfo","DHCPServerEnable","MinAddress","MaxAddress","SubnetMask");break;
                 case "DeviceInfo":
                     get(target,type,"GetInfo","HardwareVersion","SoftwareVersion");break;
                 case "Hosts":

@@ -16,10 +16,10 @@ export function RouterPicker({ar,provider,id,change}:{ar:boolean;provider:Provid
       </label>
       <label className="font-bold">{ar?'الموديل المكتوب على ملصق الراوتر':'Model on the router label'}
         <select className="neo-input block w-full mt-1 p-3" value={id} onChange={e=>change(provider,e.target.value)}>
-          {forProvider(provider).map(p=><option key={p.id} value={p.id}>{p.access==='basic'?(ar?'أساسي · ':'Basic · '):(ar?'تجريبي · ':'Experimental · ')}{p.name||(ar?'راوتر آخر / غير معروف':'Other / unknown router')}{p.providers.includes(provider)?' · '+provider:''}</option>)}
+          {forProvider(provider).map(p=><option key={p.id} value={p.id}>{p.access==='basic'&&p.id!=='routeros'?(ar?'أساسي · ':'Basic · '):(ar?'تجريبي · ':'Experimental · ')}{p.name||(ar?'راوتر آخر / غير معروف':'Other / unknown router')}{p.providers.includes(provider)?' · '+provider:''}</option>)}
         </select>
       </label>
-      <p role="status">{access==='basic'?(ar?'فحص الشبكة وقراءة البيانات المتاحة عبر UPnP وTR-064. إعدادات الواي فاي حسب الخدمات المتاحة.':'Network checks and available UPnP and TR-064 readings. Wi-Fi controls depend on available services.'):
+      <p role="status">{id==='routeros'?(ar?'إدارة تجريبية عبر REST وHTTPS بشهادة موثوقة.':'Experimental REST management over trusted HTTPS.'):access==='basic'?(ar?'فحص الشبكة وقراءة البيانات المتاحة عبر UPnP وTR-064. إعدادات الواي فاي حسب الخدمات المتاحة.':'Network checks and available UPnP and TR-064 readings. Wi-Fi controls depend on available services.'):
         access==='hilink'?(ar?'قراءة تجريبية بدون كلمة مرور. المتاح يختلف حسب إصدار الراوتر.':'Experimental password-free readings. Availability depends on firmware.'):
         (ar?'الاتصال المباشر تجريبي. قراءة الجداول متاحة عبر صفحة الراوتر.':'Experimental direct check. Tables available via the router page.')}</p>
     </div>

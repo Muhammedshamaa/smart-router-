@@ -1,6 +1,8 @@
 import {useEffect,useRef,useState} from 'react';
 import {androidNetwork,type Route} from '../localNetwork';
 import {routerSession,capabilities,type Report,type WifiChange} from '../routerEngine';
+import {Management} from './Management';
+import type {OsMode} from '../routerEngine';
 import {RouterWifi} from './RouterWifi';
 import {profile} from '../routerProfiles';
 import {GatewayStatus} from './GatewayStatus';
@@ -19,11 +21,11 @@ export function RouterEnginePanel({route,model,ar,choose,onConflict}:Props){
     engine.current=session;
     return ()=>{session.close();engine.current=null};
   },[route,model]);
-  async function run(method:Parameters<ReturnType<typeof routerSession>['run']>[0],change?:WifiChange){
+  async function run(method:Parameters<ReturnType<typeof routerSession>['run']>[0],change?:WifiChange,mode?:OsMode){
     const session=engine.current;
     if(!session||pending)throw Error('unavailable');
     setPending(true);
-    try{return await session.run(method,ar,change)}
+    try{return await session.run(method,ar,change,mode)}
     finally{if(session===engine.current)setPending(false)}
   }
   async function discover(method:'homeReport'|'lineReport'){
@@ -54,6 +56,8 @@ export function RouterEnginePanel({route,model,ar,choose,onConflict}:Props){
         {ar?'اختيار ':'Select '}<bdi>{profile(caps.suggestion).name}</bdi></button>
     </div>}
     {caps.upnp&&!caps.mismatch&&<RouterWifi ar={ar} pending={pending} run={run}/>}
+    {!caps.mismatch&&(model==='routeros'||caps.upnp)&&<Management ar={ar} os={model==='routeros'} pending={pending}
+      execute={mode=>run(mode?'manageOs':'restartGateway',undefined,mode)}/>}
     {caps.access==='hilink'&&<HiLinkStatus ar={ar} disabled={pending} readStatus={()=>run('readHiLink')}/>}
     {caps.access==='vr600v3'&&<DirectCheck ar={ar} disabled={pending} verifyHome={()=>run('verifyHome')}/>}
   </div>

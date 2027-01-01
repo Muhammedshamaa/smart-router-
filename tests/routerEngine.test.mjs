@@ -100,3 +100,16 @@ test('wireless changes validate UTF-8 and do not forward extra fields',async()=>
   await other.session.run('homeReport',true);
   await assert.rejects(other.session.run('wifiRead',true),/unsupported/);
 });
+test('RouterOS requires explicit profile, fixed modes, and matching network',async()=>{
+  const basic=fixture('h188a',()=>({state:'ok'}));
+  await assert.rejects(basic.session.run('manageOs',true,undefined,'list'),/unsupported/);
+  const ros=fixture('routeros',()=>({state:'cancel'}));
+  await assert.rejects(ros.session.run('manageOs',true,undefined,'reset'),/unsupported/);
+  await ros.session.run('manageOs',true,undefined,'key');
+  assert.deepEqual(ros.calls[0].args,{gateway:route.gateway,networkId:'7',phone:route.phone,language:'ar',mode:'key',profile:'routeros'});
+  ros.net.networkId='8';
+  await assert.rejects(ros.session.run('manageOs',false,undefined,'block'),/changed/);
+  assert.equal(ros.calls.length,1);
+  await basic.session.run('restartGateway',true);
+  assert.equal(basic.calls[0].method,'restartGateway');
+});
