@@ -37,11 +37,19 @@ final class HomeGateway {
     private String read(URI uri,String action,String request)throws IOException{
         ensure();
         Request.Builder b=new Request.Builder().url(uri.toASCIIString());
-        if(action!=null)b.header("SOAPAction","\""+action+"\"").post(
-            RequestBody.create(MediaType.get("text/xml; charset=utf-8"),request.getBytes(UTF_8)));
+        if(action!=null){
+            final byte[] bytes=request.getBytes(UTF_8);
+            b.header("SOAPAction","\""+action+"\"").post(new RequestBody(){
+                @Override public MediaType contentType(){return MediaType.get("text/xml; charset=utf-8");}
+                @Override public long contentLength(){return bytes.length;}
+                @Override public boolean isOneShot(){return true;}
+                @Override public void writeTo(okio.BufferedSink sink)throws IOException{sink.write(bytes);}
+            });
+        }
         Request r=b.build();
         if(!target.getHostAddress().equals(r.url().host()))throw new IOException();
         try(Response res=http.newCall(r).execute()){
+            if(res.code()==401 || res.code()==403)throw new GatewayReport.Restricted();
             if(res.code()!=200 || res.body()==null)throw new IOException();
             InputStream in=res.body().byteStream();
             ByteArrayOutputStream out=new ByteArrayOutputStream();
@@ -54,16 +62,16 @@ final class HomeGateway {
             return new String(out.toByteArray(),UTF_8);
         }
     }
-    Map<String,String> report()throws IOException{
+    private URI discover(GatewayReport.Protocol protocol)throws IOException{
         String host=target.getHostAddress();
-        GatewayReport parser=new GatewayReport(host,this::read);
+        GatewayReport parser=new GatewayReport(host,this::read,protocol);
         URI description;
         try(DatagramSocket socket=new DatagramSocket()){
             discovery=socket;
             network.bindSocket(socket);
             socket.setSoTimeout(3200);
             String query="M-SEARCH * HTTP/1.1\r\nHOST: "+host+":1900\r\nMAN: \"ssdp:discover\"\r\n"+
-                "ST: urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\nMX: 2\r\n\r\n";
+                "ST: "+protocol.target()+"\r\nMX: 2\r\n\r\n";
             byte[] data=query.getBytes(UTF_8);
             ensure();
             socket.send(new DatagramPacket(data,data.length,target,1900));
@@ -73,6 +81,12 @@ final class HomeGateway {
             description=parser.location(new String(answer.getData(),0,answer.getLength(),UTF_8));
         }
         ensure();
-        return parser.read(description);
+        return description;
+    }
+    Map<String,String> report(GatewayReport.Protocol protocol)throws IOException{
+        return new GatewayReport(target.getHostAddress(),this::read,protocol).read(discover(protocol));
+    }
+    WirelessControl wireless()throws IOException{
+        return new WirelessControl(target.getHostAddress(),this::read,discover(GatewayReport.Protocol.TR064));
     }
 }

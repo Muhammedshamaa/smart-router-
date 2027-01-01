@@ -1,6 +1,10 @@
 package com.muhammedshamaa.smartrouter.demo;
 
 final class GatewayPolicy {
+    static boolean secondaryAllowed(boolean cellular, boolean vpn, boolean wifi, int candidates) {
+        return cellular && !vpn && !wifi && candidates == 1;
+    }
+
     static int port(String scheme) {
         if ("https".equals(scheme)) return 443;
         if ("http".equals(scheme)) return 80;

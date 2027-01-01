@@ -49,6 +49,9 @@ final class HiLink {
         JSObject values=new JSObject();
         while(p.nextTag()==XmlPullParser.START_TAG){
             String field=p.getName(), value=p.nextText().trim();
+            if(traffic&&field.matches("CurrentDownload|CurrentUpload|TotalDownload|TotalUpload|CurrentConnectTime")&&value.matches("[0-9]{1,15}")){
+                values.put(field,Long.parseLong(value));continue;
+            }
             if(!value.matches("[0-9]{1,12}"))continue;
             long n=Long.parseLong(value);
             if(!traffic && "CurrentWifiUser".equals(field) && n<=65535)values.put("wifi",n);
@@ -57,13 +60,40 @@ final class HiLink {
             if(traffic && "CurrentUploadRate".equals(field))values.put("up",n);
         }
         if(p.next()!=XmlPullParser.END_DOCUMENT || values.length()==0)return "unsupported";
-        for(String k:new String[]{"wifi","signal","up","down"})if(values.has(k))out.put(k,values.getLong(k));
+        for(String k:new String[]{"wifi","signal","up","down","CurrentDownload","CurrentUpload","TotalDownload","TotalUpload","CurrentConnectTime"})if(values.has(k))out.put(k,values.getLong(k));
         return "ok";
+    }
+    // One fixed public status query, never a login or fallback to another modem family.
+    static String parseMf(String raw,JSObject out)throws Exception{
+        if(raw.length()>65536||!raw.trim().startsWith("{")||!raw.trim().endsWith("}"))return "unsupported";
+        org.json.JSONObject obj=new org.json.JSONObject(raw);
+        if(obj.has("error")||obj.has("error_code")||"failure".equalsIgnoreCase(obj.optString("result")))return "restricted";
+        String bars=obj.optString("signalbar"),rsrp=obj.optString("lte_rsrp");
+        String band=obj.optString("wan_active_band").trim(),network=obj.optString("network_type");
+        if(bars.matches("[0-5]"))out.put("signal",Integer.parseInt(bars));
+        if(rsrp.matches("-[0-9]{2,3}(\\.[0-9])?( ?dBm)?")){
+            double db=Double.parseDouble(rsrp.replace("dBm","").trim());
+            if(db>=-156&&db<=-30)out.put("rsrp",db);
+        }
+        if(band.matches("(?i)(LTE[ _-]?)?(BAND[ _-]?|B)?[0-9]{1,3}"))out.put("band",band);
+        if(network.matches("(?i)LTE[+]?|LTE_CA|4G[+]?|3G|5G|WCDMA|UMTS|GSM|EDGE|HSPA[+]?"))out.put("network",network);
+        return out.length()>0?"ok":"unsupported";
+    }
+    JSObject zteStatus()throws Exception{
+        JSObject out=new JSObject();
+        String path="/goform/goform_get_cmd_process?isTest=false&cmd=signalbar%2Clte_rsrp%2Cwan_active_band%2Cnetwork_type&multi_data=1";
+        String state=fetch(path,false,true,out);
+        if(stopped||!valid.getAsBoolean())throw new IOException();
+        out.put("state",state);
+        return out;
     }
     private String read(boolean traffic,JSObject out)throws Exception{
         if(stopped || !valid.getAsBoolean())return "changed";
-        String path=traffic?"traffic-statistics":"status";
-        Request r=new Request.Builder().url("http://"+host+"/api/monitoring/"+path).get().header("Cache-Control","no-store").build();
+        return fetch("/api/monitoring/"+(traffic?"traffic-statistics":"status"),traffic,false,out);
+    }
+    private String fetch(String path,boolean traffic,boolean mf,JSObject out)throws Exception{
+        if(stopped||!valid.getAsBoolean())return "changed";
+        Request r=new Request.Builder().url("http://"+host+path).get().header("Cache-Control","no-store").build();
         try(Response response=client.newCall(r).execute()){
             if(response.code()==401 || response.code()==403)return "restricted";
             if(response.code()!=200 || response.body()==null)return "unsupported";
@@ -75,7 +105,8 @@ final class HiLink {
                 if(stopped || bytes.size()+n>65536)throw new IOException();
                 bytes.write(buf,0,n);
             }
-            return parse(new String(bytes.toByteArray(),UTF_8),traffic,out);
+            String body=new String(bytes.toByteArray(),UTF_8);
+            return mf?parseMf(body,out):parse(body,traffic,out);
         }
     }
     JSObject status() throws Exception{

@@ -45,3 +45,10 @@ test('timeout, denied, refused and stale routes never turn into success',async()
   }
   assert.equal(await checkGateway(fake({result:'ok'}),route,route.gateway),'failed');
 });
+
+test('secondary Wi-Fi must include a real private gateway and an explicit flag',async()=>{
+  assert.deepEqual(await readNetwork(fake({...route,localWifi:true})),{...route,localWifi:true});
+  assert.deepEqual(await readNetwork(fake({...route,localWifi:"true"})),route);
+  assert.equal((await readNetwork(fake({...route,localWifi:true,gateway:'8.8.8.8'}))).state,'failed');
+  assert.deepEqual(await readNetwork(fake({...route,state:'ambiguous'})),{state:'ambiguous'});
+});

@@ -1,7 +1,7 @@
 import { localAdminUrl } from './localAdmin.ts';
 
-type State = 'offline' | 'notWifi' | 'vpn' | 'noRoute' | 'denied' | 'failed';
-export type Route = { state: 'ready'; phone: string; gateway: string; networkId: string; internet?:'portal'|'validated'|'unconfirmed' };
+type State = 'ambiguous' | 'offline' | 'notWifi' | 'vpn' | 'noRoute' | 'denied' | 'failed';
+export type Route = { state: 'ready'; phone: string; gateway: string; networkId: string; localWifi?:true; internet?:'portal'|'validated'|'unconfirmed' };
 export type NetworkInfo = Route | {state: State | 'reading' | 'web'};
 export type CheckResult = 'reachable' | 'timeout' | 'refused' | 'failed' | 'denied' | 'changed';
 
@@ -24,11 +24,11 @@ export async function readNetwork(bridge: NativeBridge): Promise<NetworkInfo> {
     const info = await bridge.nativePromise('LocalNetwork', 'current', {}) as Record<string, unknown>;
     if (info.state === 'ready' && privateIp(info.phone) && privateIp(info.gateway)
         && info.phone !== info.gateway && typeof info.networkId === 'string' && info.networkId) {
-      return {state:'ready', phone:info.phone, gateway:info.gateway, networkId:info.networkId,
+      return {state:'ready', phone:info.phone, gateway:info.gateway, networkId:info.networkId,...(info.localWifi===true?{localWifi:true as const}:{}),
         ...(info.internet==='portal'||info.internet==='validated'||info.internet==='unconfirmed'?{internet:info.internet}:{})};
     }
     const state: unknown = info.state;
-    if (state === 'offline' || state === 'notWifi' || state === 'vpn' || state === 'noRoute' || state === 'denied') {
+    if (state === 'ambiguous' || state === 'offline' || state === 'notWifi' || state === 'vpn' || state === 'noRoute' || state === 'denied') {
       return { state };
     }
   } catch { /* Surface an unavailable plugin instead of substituting sample addresses. */ }
