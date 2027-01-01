@@ -100,12 +100,12 @@ jobs:
             const manifestPath = "android/app/src/main/AndroidManifest.xml";
             if (fs.existsSync(manifestPath)) {
               let manifest = fs.readFileSync(manifestPath, "utf8");
-              if (!manifest.includes("android:usesCleartextTraffic")) {
-                manifest = manifest.replace(
-                  /<application(\s|>)/,
-                  "<application android:usesCleartextTraffic=\"true\" android:networkSecurityConfig=\"@xml/network_security_config\"$1"
-                );
-              }
+              manifest = manifest.replace(/\s*android:usesCleartextTraffic="[^"]*"/g, "");
+              manifest = manifest.replace(/\s*android:networkSecurityConfig="[^"]*"/g, "");
+              manifest = manifest.replace(
+                /<application(\s|>)/,
+                "<application android:usesCleartextTraffic=\"true\" android:networkSecurityConfig=\"@xml/network_security_config\"$1"
+              );
               fs.writeFileSync(manifestPath, manifest);
             }
             const stringsPath = "android/app/src/main/res/values/strings.xml";
@@ -130,7 +130,7 @@ jobs:
 
       - name: Build Debug APK
         working-directory: android
-        run: ./gradlew assembleDebug
+        run: ./gradlew assembleDebug --stacktrace
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
