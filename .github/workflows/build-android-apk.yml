@@ -32,7 +32,7 @@ jobs:
 
       - name: Install dependencies and build web app
         run: |
-          npm ci --legacy-peer-deps
+          npm install --legacy-peer-deps
           npm run build
 
       - name: Initialize Capacitor and add Android platform
