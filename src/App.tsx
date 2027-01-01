@@ -185,8 +185,11 @@ export function App() {
           other: 'err_other',
         };
         let msg = t(keyMap[ex.kind]);
-        if ((ex.kind === 'router' || ex.kind === 'other') && ex.detail) {
-          msg += `\n${ex.detail.slice(0, 140)}`;
+        if (
+          (ex.kind === 'router' || ex.kind === 'other' || ex.kind === 'auth' || ex.kind === 'network') &&
+          ex.detail
+        ) {
+          msg += `\n${ex.detail.slice(0, 200)}`;
         }
         return msg;
       }

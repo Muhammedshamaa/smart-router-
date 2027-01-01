@@ -189,11 +189,39 @@ function rsaEncryptNoPad(plain: string, nnHex: string, eeHex: string): string {
   for (let offset = 0; offset < data.length; offset += keyBytes) {
     const slice = data.slice(offset, offset + keyBytes);
     let mHex = bytesToHex(slice);
-    // TP-Link pads short final blocks with trailing 0x00 bytes to full modulus length
+    // TP-Link raw RSA pads short final blocks with trailing 0x00 bytes
     if (mHex.length < keyBytes * 2) {
       mHex = mHex.padEnd(keyBytes * 2, '0');
     }
     const m = BigInt(`0x${mHex}`);
+    const c = modPow(m, e, n);
+    chunks.push(c.toString(16).padStart(keyBytes * 2, '0'));
+  }
+  return chunks.join('');
+}
+
+function rsaEncryptPkcs1v15(plain: string, nnHex: string, eeHex: string): string {
+  const n = BigInt(`0x${nnHex}`);
+  const e = BigInt(`0x${eeHex}`);
+  const keyBytes = Math.ceil(nnHex.length / 2);
+  const maxBlock = keyBytes - 11;
+  const data = new TextEncoder().encode(plain);
+  const chunks: string[] = [];
+
+  for (let offset = 0; offset < data.length; offset += maxBlock) {
+    const slice = data.slice(offset, offset + maxBlock);
+    const padLen = keyBytes - 3 - slice.length;
+    const block = new Uint8Array(keyBytes);
+    block[0] = 0x00;
+    block[1] = 0x02;
+    const rand = new Uint8Array(padLen);
+    globalThis.crypto.getRandomValues(rand);
+    for (let i = 0; i < padLen; i += 1) {
+      block[2 + i] = rand[i] === 0 ? 0xff : rand[i];
+    }
+    block[2 + padLen] = 0x00;
+    block.set(slice, 3 + padLen);
+    const m = BigInt(`0x${bytesToHex(block)}`);
     const c = modPow(m, e, n);
     chunks.push(c.toString(16).padStart(keyBytes * 2, '0'));
   }
@@ -408,7 +436,6 @@ export class TPLinkLiveDriver implements RouterDriver {
     const fullUrl = `${this.url}${path.startsWith('/') ? path : `/${path}`}`;
     const headers: Record<string, string> = {
       Referer: `${this.url}/`,
-      Origin: this.url,
       ...(extraHeaders ?? {}),
     };
     const cookieStr = this.cookieHeader();
@@ -457,11 +484,21 @@ export class TPLinkLiveDriver implements RouterDriver {
     }
   }
 
-  private async fetchParm(): Promise<boolean> {
-    for (const endpoint of ['/cgi/getGDPRParm', '/cgi/getParm']) {
+  private async fetchParm(): Promise<{ ok: boolean; endpoint: string; detail: string }> {
+    const attempts: Array<{ method: 'POST' | 'GET'; endpoint: string }> = [
+      { method: 'POST', endpoint: '/cgi/getGDPRParm' },
+      { method: 'GET', endpoint: '/cgi/getGDPRParm' },
+      { method: 'POST', endpoint: '/cgi/getParm' },
+      { method: 'GET', endpoint: '/cgi/getParm' },
+    ];
+    let lastDetail = 'no-rsa-params';
+    for (const { method, endpoint } of attempts) {
       try {
-        const res = await this.httpRequest('POST', endpoint, '');
-        if (res.status >= 400) continue;
+        const res = await this.httpRequest(method, endpoint, method === 'POST' ? '' : undefined);
+        if (res.status >= 400) {
+          lastDetail = `${endpoint}:${res.status}`;
+          continue;
+        }
         const nn = res.text.match(/var\s+nn\s*=\s*["']([0-9a-fA-F]+)["']/)?.[1];
         const ee = res.text.match(/var\s+ee\s*=\s*["']([0-9a-fA-F]+)["']/)?.[1];
         const seqStr = res.text.match(/var\s+seq\s*=\s*["']?(\d+)["']?/)?.[1];
@@ -470,13 +507,15 @@ export class TPLinkLiveDriver implements RouterDriver {
           this.ee = ee;
           this.seq = Number(seqStr);
           this.useGdpr = endpoint === '/cgi/getGDPRParm';
-          return true;
+          return { ok: true, endpoint, detail: `HTTP${res.status}` };
         }
+        lastDetail = `${endpoint}:unexpected(${res.text.slice(0, 40).replace(/\s+/g, ' ')})`;
       } catch (err) {
         if (err instanceof RouterError && err.kind === 'network') throw err;
+        lastDetail = err instanceof Error ? err.message : String(err);
       }
     }
-    return false;
+    return { ok: false, endpoint: '', detail: lastDetail };
   }
 
   private async fetchTokenId(): Promise<void> {
@@ -488,25 +527,35 @@ export class TPLinkLiveDriver implements RouterDriver {
     }
   }
 
-  private async sendGdpr(plainBody: string, path = '/cgi_gdpr', isLogin = false): Promise<string> {
+  private usePkcs1 = true;
+
+  private async sendGdpr(
+    plainBody: string,
+    path = '/cgi_gdpr',
+    isLogin = false,
+    forcePkcs1?: boolean,
+  ): Promise<string> {
     const encryptedData = await aesEncryptBase64(plainBody, this.aesKey, this.aesIv);
     const sigPlain = isLogin
       ? `key=${this.aesKey}&iv=${this.aesIv}&h=${this.authHash}&s=${this.seq + encryptedData.length}`
       : `h=${this.authHash}&s=${this.seq + encryptedData.length}`;
-    const signHex = rsaEncryptNoPad(sigPlain, this.nn, this.ee);
+    const pkcs1 = forcePkcs1 ?? this.usePkcs1;
+    const signHex = pkcs1
+      ? rsaEncryptPkcs1v15(sigPlain, this.nn, this.ee)
+      : rsaEncryptNoPad(sigPlain, this.nn, this.ee);
     const payload = `sign=${signHex}\r\ndata=${encryptedData}\r\n`;
 
     const res = await this.httpRequest('POST', path, payload);
     if (res.status === 401 || res.status === 403) {
-      throw new RouterError('auth', `HTTP ${res.status}`);
+      throw new RouterError('auth', `HTTP ${res.status} on ${path}`);
     }
     if (res.status >= 400) {
-      throw new RouterError('router', `HTTP ${res.status}`);
+      throw new RouterError('router', `HTTP ${res.status} on ${path}`);
     }
 
     const raw = res.text.trim();
     if (!raw) return '';
-    if (raw.startsWith('[') || raw.includes('[error]')) {
+    if (raw.startsWith('[') || raw.includes('[error]') || raw.includes('$.ret=')) {
       return raw;
     }
     try {
@@ -539,17 +588,25 @@ export class TPLinkLiveDriver implements RouterDriver {
     this.wifiStacks = {};
     this.wifiApStacks = {};
 
-    const gotParm = await this.fetchParm();
-    if (!gotParm) {
-      throw new RouterError('router', 'Could not read TP-Link RSA parameters (/cgi/getGDPRParm)');
+    const parm = await this.fetchParm();
+    if (!parm.ok) {
+      throw new RouterError('router', `RSA params unavailable (${parm.detail})`);
     }
 
     this.aesKey = randomDigits16();
     this.aesIv = randomDigits16();
     this.authHash = md5Hex(`${this.username}${this.password}`);
 
-    // Primary login payload for VR600 v3 GDPR firmware (password-only sends admin + password)
-    const loginBody = [
+    const diag: string[] = [`parm:${parm.endpoint}`];
+
+    const isSuccessResp = (txt: string) =>
+      txt.includes('[error]0') || txt.includes('$.ret=0') || txt.includes('$.ret = 0');
+    const isMaxAttempts = (txt: string) =>
+      txt.includes('71239') || txt.includes('71238') || txt.toLowerCase().includes('max');
+    const isWrongPass = (txt: string) =>
+      txt.includes('71233') || txt.includes('71234');
+
+    const gdprBodyB64 = [
       '8',
       '[/cgi/login#0,0,0,0,0,0#0,0,0,0,0,0]0,2',
       `UserName=${btoa(this.username)}`,
@@ -557,45 +614,91 @@ export class TPLinkLiveDriver implements RouterDriver {
       '',
     ].join('\r\n');
 
+    const gdprBodyLower = [
+      '8',
+      '[/cgi/login#0,0,0,0,0,0#0,0,0,0,0,0]0,2',
+      `username=${this.username}`,
+      `password=${this.password}`,
+      '',
+    ].join('\r\n');
+
     let loggedIn = false;
-    let lastError = '';
 
-    // Attempt 1: Encrypted POST to /cgi_gdpr
-    try {
-      const resp = await this.sendGdpr(loginBody, '/cgi_gdpr', true);
-      if (resp.includes('[error]0') || resp.includes('$.ret=0')) {
-        loggedIn = true;
-      } else if (resp.includes('[error]71233') || resp.includes('[error]71234') || resp.includes('71233')) {
-        throw new RouterError('auth', 'Wrong password');
-      } else if (resp.includes('71239') || resp.includes('max')) {
-        throw new RouterError('auth', 'Too many login attempts');
-      } else {
-        lastError = resp.slice(0, 120);
-      }
-    } catch (ex) {
-      if (ex instanceof RouterError && (ex.kind === 'auth' || ex.kind === 'network')) throw ex;
-      lastError = ex instanceof Error ? ex.message : String(ex);
-    }
+    // 1) Try /cgi_gdpr with both PKCS#1 v1.5 and raw no-pad RSA
+    const gdprAttempts: Array<{ label: string; body: string; pkcs1: boolean }> = [
+      { label: 'gdpr-p1-b64', body: gdprBodyB64, pkcs1: true },
+      { label: 'gdpr-np-b64', body: gdprBodyB64, pkcs1: false },
+      { label: 'gdpr-p1-raw', body: gdprBodyLower, pkcs1: true },
+      { label: 'gdpr-np-raw', body: gdprBodyLower, pkcs1: false },
+    ];
 
-    // Attempt 2: Query-string /cgi/login used by older VR600 v3 firmware builds
-    if (!loggedIn) {
-      const userEnc = rsaEncryptNoPad(this.username, this.nn, this.ee);
-      const passEnc = rsaEncryptNoPad(this.password, this.nn, this.ee);
-      const loginPath = `/cgi/login?data=${encodeURIComponent(passEnc)}&sign=${encodeURIComponent(
-        userEnc,
-      )}&Action=1&LoginStatus=0`;
-      const res = await this.httpRequest('POST', loginPath, '');
-      if (res.text.includes('$.ret=0') || res.text.includes('[error]0')) {
-        loggedIn = true;
-      } else if (res.text.includes('71233') || res.text.includes('71234')) {
-        throw new RouterError('auth', 'Wrong password');
-      } else {
-        lastError = lastError || res.text.slice(0, 120);
+    for (const attempt of gdprAttempts) {
+      try {
+        const resp = await this.sendGdpr(attempt.body, '/cgi_gdpr', true, attempt.pkcs1);
+        if (isSuccessResp(resp)) {
+          this.usePkcs1 = attempt.pkcs1;
+          this.useGdpr = true;
+          loggedIn = true;
+          break;
+        }
+        if (isMaxAttempts(resp)) {
+          throw new RouterError('auth', 'Too many login attempts / session busy (71239)');
+        }
+        const shortResp = resp.replace(/\s+/g, ' ').slice(0, 32);
+        diag.push(`${attempt.label}:${shortResp || 'empty'}`);
+        if (isWrongPass(resp)) {
+          // Continue checking alternate encoding/padding before giving up
+          continue;
+        }
+      } catch (ex) {
+        if (ex instanceof RouterError && ex.kind === 'network') throw ex;
+        if (ex instanceof RouterError && ex.detail.includes('71239')) throw ex;
+        diag.push(`${attempt.label}:${ex instanceof Error ? ex.message.slice(0, 28) : 'err'}`);
       }
     }
 
+    // 2) Try /cgi/login query-string variants (common on TP-Link Archer VR600 v3)
     if (!loggedIn) {
-      throw new RouterError('auth', lastError || 'TP-Link VR600 v3 login rejected');
+      const loginAttempts: Array<{ label: string; user: string; pass: string; pkcs1: boolean }> = [
+        { label: 'login-p1-raw', user: this.username, pass: this.password, pkcs1: true },
+        { label: 'login-p1-b64', user: btoa(this.username), pass: btoa(this.password), pkcs1: true },
+        { label: 'login-np-raw', user: this.username, pass: this.password, pkcs1: false },
+        { label: 'login-np-b64', user: btoa(this.username), pass: btoa(this.password), pkcs1: false },
+      ];
+
+      for (const a of loginAttempts) {
+        try {
+          const encUser = a.pkcs1
+            ? rsaEncryptPkcs1v15(a.user, this.nn, this.ee)
+            : rsaEncryptNoPad(a.user, this.nn, this.ee);
+          const encPass = a.pkcs1
+            ? rsaEncryptPkcs1v15(a.pass, this.nn, this.ee)
+            : rsaEncryptNoPad(a.pass, this.nn, this.ee);
+          const path = `/cgi/login?data=${encodeURIComponent(encPass)}&sign=${encodeURIComponent(
+            encUser,
+          )}&Action=1&LoginStatus=0`;
+          const res = await this.httpRequest('POST', path, '');
+          if (isSuccessResp(res.text)) {
+            this.usePkcs1 = a.pkcs1;
+            this.useGdpr = false;
+            loggedIn = true;
+            break;
+          }
+          if (isMaxAttempts(res.text)) {
+            throw new RouterError('auth', 'Too many login attempts / session busy (71239)');
+          }
+          const shortTxt = res.text.replace(/\s+/g, ' ').slice(0, 32);
+          diag.push(`${a.label}:${res.status}:${shortTxt || 'empty'}`);
+        } catch (ex) {
+          if (ex instanceof RouterError && ex.kind === 'network') throw ex;
+          if (ex instanceof RouterError && ex.detail.includes('71239')) throw ex;
+          diag.push(`${a.label}:${ex instanceof Error ? ex.message.slice(0, 28) : 'err'}`);
+        }
+      }
+    }
+
+    if (!loggedIn) {
+      throw new RouterError('auth', diag.join(' | ').slice(0, 220));
     }
 
     await this.fetchTokenId().catch(() => {});
