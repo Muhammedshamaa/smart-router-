@@ -50,6 +50,8 @@ public class WirelessControlTest implements GatewayReport.Link {
         WirelessControlTest fake=new WirelessControlTest();
         WirelessControl w=fake.open();
         assert w.size()==1;
+        assert w.advertised().keySet().equals(java.util.Set.of("restart","clients","wifi","rename","visibility"));
+        assert fake.reboots==0 && fake.writes==0;
         assert w.restart().equals("accepted") && w.restart().equals("unsupported") && fake.reboots==1;
         WirelessControl.Radio radio=w.read(0);
         for(String invalid:new String[]{"","Home"," x","a\nb","\u202e","ب".repeat(17)})
@@ -63,6 +65,7 @@ public class WirelessControlTest implements GatewayReport.Link {
         assert w.apply(w.read(0),"visible","0").equals("unconfirmed");
         fake.readonly=true;
         assert !fake.open().read(0).rename;
+        assert !fake.open().advertised().containsKey("rename") && !fake.open().advertised().containsKey("visibility");
         assert fake.open().apply(w.read(0),"visible","0").equals("stale");
         assert fake.writes==4;
         Map<String,String> clients=w.clients();

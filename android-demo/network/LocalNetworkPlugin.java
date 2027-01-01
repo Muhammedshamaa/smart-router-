@@ -336,12 +336,16 @@ public class LocalNetworkPlugin extends Plugin {
 
     private volatile HomeGateway homeGateway;
     @PluginMethod
-    public void homeReport(PluginCall call){ readGateway(call,GatewayReport.Protocol.IGD); }
+    public void homeReport(PluginCall call){ readGateway(call,GatewayReport.Protocol.IGD,false); }
 
     @PluginMethod
-    public void lineReport(PluginCall call){ readGateway(call,GatewayReport.Protocol.TR064); }
+    public void lineReport(PluginCall call){ readGateway(call,GatewayReport.Protocol.TR064,false); }
 
-    private void readGateway(PluginCall call,GatewayReport.Protocol protocol){
+    @PluginMethod public void advertisedServices(PluginCall call){
+        readGateway(call,GatewayReport.Protocol.TR064,true);
+    }
+
+    private void readGateway(PluginCall call,GatewayReport.Protocol protocol,boolean describe){
         if(paused || Build.VERSION.SDK_INT<28 || !checking.compareAndSet(false,true)){
             call.reject("Unavailable");return;
         }
@@ -349,9 +353,9 @@ public class LocalNetworkPlugin extends Plugin {
             JSObject result=new JSObject();
             try{
                 Snapshot route=snapshot();
-                if(paused || !route.matches(call))throw new IOException();
+                if(paused || !route.matches(call)||!HiLink.allowed(route.gateway.getHostAddress()))throw new IOException();
                 homeGateway=new HomeGateway(route.network,route.gateway,()->!paused && snapshot().matches(call));
-                java.util.Map<String,String> fields=homeGateway.report(protocol);
+                java.util.Map<String,String> fields=describe?homeGateway.wireless().advertised():homeGateway.report(protocol);
                 for(java.util.Map.Entry<String,String> field:fields.entrySet())result.put(field.getKey(),field.getValue());
                 result.put("state",fields.isEmpty()?"unsupported":"ok");
             }catch(GatewayReport.Restricted denied){
@@ -421,7 +425,11 @@ public class LocalNetworkPlugin extends Plugin {
     }
 
     @PluginMethod
-    public void verifyHome(PluginCall call){
+    public void verifyHome(PluginCall call){prepareVr(call,false);}
+
+    @PluginMethod public void checkVr(PluginCall call){prepareVr(call,true);}
+
+    private void prepareVr(PluginCall call,boolean checkOnly){
         if(!checking.compareAndSet(false,true)){call.reject("Busy");return;}
         new Thread(()->{
             Snapshot home=snapshot();
@@ -433,13 +441,16 @@ public class LocalNetworkPlugin extends Plugin {
                 direct=new VrTransport(home.network,()->!paused && snapshot().matches(call));
                 check=new VrSession(direct);
                 check.prepare();
+                if(checkOnly){finishDirect(call,"ready",null);return;}
                 VrSession prepared=check;
                 getActivity().runOnUiThread(()->askOwner(call,prepared));
             }catch(Exception failure){
                 String status=check==null?"unavailable":check.stage;
-                if("P01".equals(status)){
-                    if(direct.httpError!=0)status="HTTP-"+direct.httpError;
-                    else if(failure instanceof java.io.InterruptedIOException)status="timeout";
+                if(check!=null&&("P01".equals(status)||"identity".equals(status))){
+                    String prefix="identity".equals(status)?"PAGE-":"";
+                    VrTransport active=direct;
+                    if(active!=null&&active.httpError!=0)status=prefix+"HTTP-"+active.httpError;
+                    else if(failure instanceof java.io.InterruptedIOException)status=prefix+"timeout";
                 }
                 finishDirect(call,status,null);
             }

@@ -96,6 +96,22 @@ final class WirelessControl {
         if("0".equals(s)||"false".equalsIgnoreCase(s))return "0";
         return "";
     }
+    // Inspect service descriptions only. Advertising a setter does not grant access.
+    Map<String,String> advertised(){
+        Map<String,String> capabilities=new LinkedHashMap<>();
+        if(config!=null&&config.actions.contains("Reboot"))capabilities.put("restart","yes");
+        if(hosts!=null&&hosts.actions.containsAll(Arrays.asList("GetHostNumberOfEntries","GetGenericHostEntry")))
+            capabilities.put("clients","yes");
+        for(Service service:radios){
+            Set<String> a=service.actions;
+            if(!a.contains("GetSSID"))continue;
+            capabilities.put("wifi","yes");
+            if(a.contains("SetSSID"))capabilities.put("rename","yes");
+            if(a.contains("GetBeaconAdvertisement")&&a.contains("SetBeaconAdvertisement"))
+                capabilities.put("visibility","yes");
+        }
+        return capabilities;
+    }
     String restart(){
         if(config==null||!config.actions.contains("Reboot"))return "unsupported";
         Service current=config;

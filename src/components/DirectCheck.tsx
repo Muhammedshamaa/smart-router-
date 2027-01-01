@@ -47,8 +47,9 @@ export default function DirectCheck({ar,verifyHome,disabled}:{ar:boolean;verifyH
       if(id===epoch.current)set({...data,state:data.state,version:data.version||''});
     }catch{if(id===epoch.current)set({state:'unavailable',version:''})}
   }
-  const diagnostic=/^(P0[1-9]|HTTP-[0-9]{3}|timeout)$/.test(result.state);
-  const label=messages[result.state]?.[ar?0:1]||(ar?'الراوتر لم يقبل طلب الفحص.':'Unexpected HTTP status.');
+  const diagnostic=/^(PAGE-)?(P0[1-9]|HTTP-[0-9]{3}|timeout)$/.test(result.state);
+  const label=result.state.startsWith('PAGE-')?(ar?'تعذر فتح صفحة البداية.':'Router landing page unavailable.'):
+    result.state==='HTTP-500'?(ar?'الراوتر رجّع خطأ داخلي في طلب getParm قبل تسجيل الدخول.':'Router returned an internal error during getParm before sign-in.'):messages[result.state]?.[ar?0:1]||(ar?'الراوتر لم يقبل طلب الفحص.':'Unexpected HTTP status.');
   return <NeoCard bg={COLORS.WHITE} padding="p-4">
     <h2 className="font-bold">{ar?'الاتصال المباشر · تجريبي':'Direct connection · Test'}</h2>
     <p className="my-3 text-sm">{ar?'هنفحص التوافق الأول. لو نجح، هتظهر نافذة كلمة مرور الإدارة لقراءة الإصدار والأجهزة وسرعة الخط.':'Compatibility is checked before asking for the admin password to read firmware, connected devices and DSL rates.'}</p>
