@@ -7,11 +7,10 @@ import type { Lang } from './strings';
 
 const DB_KEY = 'smart_router_manager_db_v2';
 const DB_CORRUPT_BACKUP_KEY = 'smart_router_manager_db_v2.corrupt';
-export const VAULT_KEY = 'smart_router_manager_vault_v2';
+const VAULT_KEY = 'smart_router_manager_vault_v2';
 const VAULT_BACKUP_KEY = 'smart_router_manager_vault_v2.bak';
-const LEGACY_MAGIC = 'SRV2W';
-const VAULT_MAGIC = 'SRV3W';
-const PBKDF2_ITERATIONS = 600_000;
+const VAULT_MAGIC = 'SRV2W';
+const PBKDF2_ITERATIONS = 150_000;
 const SALT_LEN = 16;
 const NONCE_LEN = 12;
 
@@ -34,7 +33,15 @@ export interface DeviceRecord {
 export interface RouterDb {
   lang: Lang;
   global_speed: number;
-  last: { brand: RouterBrand };
+  devices: Record<string, DeviceRecord>;
+  last: {
+    brand: RouterBrand;
+    url: string;
+  };
+  ssid: {
+    '2g'?: string;
+    '5g'?: string;
+  };
 }
 
 export interface VaultData {
@@ -44,9 +51,9 @@ export interface VaultData {
 }
 
 export class VaultError extends Error {
-  readonly code: 'unreadable' | 'corrupt' | 'wrong_password' | 'changed';
+  readonly code: 'unreadable' | 'corrupt' | 'wrong_password';
 
-  constructor(code: 'unreadable' | 'corrupt' | 'wrong_password' | 'changed') {
+  constructor(code: 'unreadable' | 'corrupt' | 'wrong_password') {
     super(code);
     this.name = 'VaultError';
     this.code = code;
@@ -60,13 +67,6 @@ export interface LiveDeviceInput {
 }
 
 const JUNK_NAMES = new Set(['unknown', 'network device']);
-
-export function parseSpeed(input: string): number | null {
-  const digits = input.replace(/[٠-٩۰-۹]/g, d => String(d.charCodeAt(0) & 15));
-  if (!/^[0-9]{1,4}$/.test(digits)) return null;
-  const speed = Number(digits);
-  return speed >= MIN_SPEED_MBPS && speed <= MAX_SPEED_MBPS ? speed : null;
-}
 
 export function normalizeMac(mac: string | null | undefined): string {
   return String(mac ?? '').trim().toUpperCase().replace(/-/g, ':');
@@ -82,8 +82,38 @@ function defaultDb(): RouterDb {
   return {
     lang: 'ar',
     global_speed: 30,
-    last: { brand: 'tplink' },
+    devices: {},
+    last: { brand: 'tplink', url: '' },
+    ssid: {},
   };
+}
+
+function normalizeDevices(raw: unknown): Record<string, DeviceRecord> {
+  const out: Record<string, DeviceRecord> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [key, entry] of Object.entries(raw as Record<string, unknown>)) {
+    if (!entry || typeof entry !== 'object') continue;
+    const e = entry as Record<string, unknown>;
+    const mac = normalizeMac(String(e.mac ?? key));
+    if (!mac) continue;
+    let name = String(e.name ?? '').trim();
+    if (JUNK_NAMES.has(name.toLowerCase())) name = '';
+    let prio: PriorityLevel = 'medium';
+    if (e.priority === 'low' || e.priority === 'medium' || e.priority === 'high') {
+      prio = e.priority;
+    } else if (e.high_priority) {
+      prio = 'high';
+    }
+    out[mac] = {
+      name,
+      ip: String(e.ip ?? ''),
+      mac,
+      blocked: Boolean(e.blocked),
+      priority: prio,
+      online: Boolean(e.online),
+    };
+  }
+  return out;
 }
 
 function normalizeDb(raw: unknown): RouterDb {
@@ -92,6 +122,7 @@ function normalizeDb(raw: unknown): RouterDb {
   const data = raw as Record<string, unknown>;
   if (data.lang === 'ar' || data.lang === 'en') base.lang = data.lang;
   base.global_speed = clampSpeed(data.global_speed);
+  base.devices = normalizeDevices(data.devices);
   if (data.last && typeof data.last === 'object') {
     const last = data.last as Record<string, unknown>;
     const b = String(last.brand ?? 'tplink');
@@ -100,33 +131,40 @@ function normalizeDb(raw: unknown): RouterDb {
         b === 'tplink' || b === 'universal' || b === 'huawei' || b === 'zte'
           ? b
           : 'tplink',
+      url: String(last.url ?? ''),
     };
+  }
+  if (data.ssid && typeof data.ssid === 'object') {
+    const s = data.ssid as Record<string, unknown>;
+    if (typeof s['2g'] === 'string') base.ssid['2g'] = s['2g'];
+    if (typeof s['5g'] === 'string') base.ssid['5g'] = s['5g'];
   }
   return base;
 }
 
 export function loadDb(): RouterDb {
+  let text: string | null = null;
   try {
-    return normalizeDb(JSON.parse(localStorage.getItem(DB_KEY) ?? 'null'));
-  } catch { return defaultDb(); }
+    text = localStorage.getItem(DB_KEY);
+    if (!text) return defaultDb();
+    return normalizeDb(JSON.parse(text));
+  } catch {
+    if (text) {
+      try {
+        localStorage.setItem(DB_CORRUPT_BACKUP_KEY, text);
+      } catch {
+        // Ignore storage quota errors while backing up corrupt DB
+      }
+    }
+    return defaultDb();
+  }
 }
-
-// Rewrite only the old preferences record. Never modify the encrypted vault or other apps' keys.
-export function minimizeSettings(): void {
-  const raw = localStorage.getItem(DB_KEY);
-  if (raw !== null && raw !== JSON.stringify(loadDb())) saveDb(loadDb());
-  localStorage.removeItem(DB_CORRUPT_BACKUP_KEY);
-}
-
-export class SettingsWriteError extends Error {}
 
 export function saveDb(data: RouterDb): void {
-  const text = JSON.stringify(normalizeDb(data));
   try {
-    localStorage.setItem(DB_KEY, text);
-    if (localStorage.getItem(DB_KEY) !== text) throw new SettingsWriteError();
+    localStorage.setItem(DB_KEY, JSON.stringify(normalizeDb(data)));
   } catch {
-    throw new SettingsWriteError();
+    // Ignore storage quota errors
   }
 }
 
@@ -137,36 +175,35 @@ export function updateDb(mutator: (db: RouterDb) => void): RouterDb {
   return db;
 }
 
-export function syncDevices(liveDevices: LiveDeviceInput[], previous: Record<string, DeviceRecord>) {
-  const devices: Record<string, DeviceRecord> = {};
-  for (const [mac, entry] of Object.entries(previous)) devices[mac] = { ...entry };
-  const liveMacs = new Set<string>();
-  for (const dev of liveDevices) {
-    const mac = normalizeMac(dev.macaddr);
-    if (!mac) continue;
-    liveMacs.add(mac);
-    let name = String(dev.hostname ?? '').trim();
-    if (!name || JUNK_NAMES.has(name.toLowerCase())) name = '';
-    const entry = devices[mac];
-    if (!entry) {
-      devices[mac] = {
-        name,
-        ip: String(dev.ipaddr),
-        mac,
-        blocked: false,
-        priority: 'medium',
-        online: true,
-      };
-    } else {
-      if (name) entry.name = name;
-      entry.ip = String(dev.ipaddr);
-      entry.online = true;
+export function syncDevices(liveDevices: LiveDeviceInput[]): RouterDb {
+  return updateDb((db) => {
+    const liveMacs = new Set<string>();
+    for (const dev of liveDevices) {
+      const mac = normalizeMac(dev.macaddr);
+      if (!mac) continue;
+      liveMacs.add(mac);
+      let name = String(dev.hostname ?? '').trim();
+      if (!name || JUNK_NAMES.has(name.toLowerCase())) name = '';
+      const entry = db.devices[mac];
+      if (!entry) {
+        db.devices[mac] = {
+          name,
+          ip: String(dev.ipaddr),
+          mac,
+          blocked: false,
+          priority: 'medium',
+          online: true,
+        };
+      } else {
+        if (name) entry.name = name;
+        entry.ip = String(dev.ipaddr);
+        entry.online = true;
+      }
     }
-  }
-  for (const [mac, entry] of Object.entries(devices)) {
-    if (!liveMacs.has(mac)) entry.online = false;
-  }
-  return devices;
+    for (const [mac, entry] of Object.entries(db.devices)) {
+      if (!liveMacs.has(mac)) entry.online = false;
+    }
+  });
 }
 
 // ==========================================
@@ -194,7 +231,7 @@ function base64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
 
 function isValidVaultPayload(raw: string): boolean {
   const parts = raw.trim().split(':');
-  if (parts.length !== 4 || ![VAULT_MAGIC, LEGACY_MAGIC].includes(parts[0])) return false;
+  if (parts.length !== 4 || parts[0] !== VAULT_MAGIC) return false;
   try {
     const salt = base64ToBytes(parts[1]);
     const nonce = base64ToBytes(parts[2]);
@@ -205,7 +242,7 @@ function isValidVaultPayload(raw: string): boolean {
   }
 }
 
-async function deriveKey(password: string, salt: Uint8Array<ArrayBuffer>, legacy = false): Promise<CryptoKey> {
+async function deriveKey(password: string, salt: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
   const enc = new TextEncoder();
   const baseKey = await crypto.subtle.importKey(
     'raw',
@@ -218,7 +255,7 @@ async function deriveKey(password: string, salt: Uint8Array<ArrayBuffer>, legacy
     {
       name: 'PBKDF2',
       salt,
-      iterations: legacy ? 150_000 : PBKDF2_ITERATIONS,
+      iterations: PBKDF2_ITERATIONS,
       hash: 'SHA-256',
     },
     baseKey,
@@ -231,76 +268,33 @@ async function deriveKey(password: string, salt: Uint8Array<ArrayBuffer>, legacy
 export function vaultFormat(): VaultFormat {
   try {
     const raw = localStorage.getItem(VAULT_KEY);
-    // Never offer to create over an unreadable or unrecognized vault.
-    return raw === null ? 'none' : 'v2';
+    if (!raw) return 'none';
+    return raw.startsWith(VAULT_MAGIC + ':') ? 'v2' : 'none';
   } catch {
     return 'none';
   }
 }
 
-// The encrypted snapshot doubles as an opaque revision. Compare inside the lock
-// after encryption, so an earlier session cannot overwrite a reset or restore.
-export function vaultRevision(): string | null {
-  return localStorage.getItem(VAULT_KEY);
-}
-
-async function commitVault(expected: string | null, next: string | null, active: () => boolean) {
-  const commit = () => {
-    if (!active() || vaultRevision() !== expected) throw new VaultError('changed');
-    if (next === null) {
-      localStorage.removeItem(VAULT_BACKUP_KEY);
-      if (localStorage.getItem(VAULT_BACKUP_KEY) !== null) throw new VaultError('unreadable');
-      localStorage.removeItem(VAULT_KEY);
-    } else {
-      localStorage.setItem(VAULT_KEY, next);
-    }
-    if (vaultRevision() !== next) throw new VaultError('unreadable');
-  };
-  if (globalThis.navigator?.locks) await navigator.locks.request(VAULT_KEY, async () => commit());
-  else commit();
-}
-
-// The unlocked view holds a non-extractable Web Crypto key instead of the password.
-export interface VaultSession {
-  readonly salt: Uint8Array<ArrayBuffer>;
-  readonly key: CryptoKey;
-  readonly legacyKey?: CryptoKey;
-}
-
-export async function vaultSession(password: string, snapshot: string | null): Promise<VaultSession> {
-  if (snapshot !== null && !isValidVaultPayload(snapshot)) throw new VaultError('corrupt');
-  // Legacy keys are read-only. The first successful edit uses a fresh v3 key.
-  if (snapshot?.trim().startsWith(LEGACY_MAGIC + ':')) {
-    const legacyKey = await deriveKey(password, base64ToBytes(snapshot.split(':')[1]), true);
-    const salt = crypto.getRandomValues(new Uint8Array(SALT_LEN));
-    return {salt, key: await deriveKey(password, salt), legacyKey};
-  }
-  const salt = snapshot === null
-    ? crypto.getRandomValues(new Uint8Array(SALT_LEN))
-    : base64ToBytes(snapshot.split(':')[1]);
-  return { salt, key: await deriveKey(password, salt) };
-}
-
-export async function saveVault(
-  password: string | VaultSession, data: VaultData, expected: string | null, active = () => true,
-): Promise<string> {
-  const {salt, key} = typeof password === 'string' ? await vaultSession(password, null) : password;
-  const nonce = crypto.getRandomValues(new Uint8Array(NONCE_LEN));
+export async function saveVault(password: string, data: VaultData): Promise<void> {
+  const salt = new Uint8Array(new ArrayBuffer(SALT_LEN));
+  const nonce = new Uint8Array(new ArrayBuffer(NONCE_LEN));
+  crypto.getRandomValues(salt);
+  crypto.getRandomValues(nonce);
+  const key = await deriveKey(password, salt);
   const encoded = new TextEncoder().encode(JSON.stringify(data));
   const ctBuffer = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, key, encoded);
   const ct = new Uint8Array(ctBuffer);
   const packed = `${VAULT_MAGIC}:${bytesToBase64(salt)}:${bytesToBase64(nonce)}:${bytesToBase64(ct)}`;
-  await commitVault(expected, packed, active);
-  return packed;
+  localStorage.setItem(VAULT_KEY, packed);
 }
 
-export async function loadVault(password: string | VaultSession, revision = vaultRevision()): Promise<VaultData> {
-  const data = await decodeVault(revision, password);
-  if (revision !== vaultRevision()) throw new VaultError('changed');
-  return data;
-}
-
-async function decodeVault(raw: string | null, password: string | VaultSession): Promise<VaultData> {
+export async function loadVault(password: string): Promise<VaultData> {
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(VAULT_KEY);
+  } catch {
+    throw new VaultError('unreadable');
+  }
   if (!raw || !isValidVaultPayload(raw)) {
     throw new VaultError('corrupt');
   }
@@ -319,10 +313,7 @@ async function decodeVault(raw: string | null, password: string | VaultSession):
 
   let plainBuffer: ArrayBuffer;
   try {
-    const legacy = parts[0] === LEGACY_MAGIC;
-    const key = typeof password === 'string' ? await deriveKey(password, salt, legacy)
-      : legacy ? password.legacyKey : password.key;
-    if (!key) throw new VaultError('corrupt');
+    const key = await deriveKey(password, salt);
     plainBuffer = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: nonce }, key, ct);
   } catch (err) {
     if (err instanceof DOMException && err.name === 'OperationError') {
@@ -333,19 +324,20 @@ async function decodeVault(raw: string | null, password: string | VaultSession):
 
   try {
     const parsed = JSON.parse(new TextDecoder().decode(plainBuffer)) as Partial<VaultData>;
-    if (typeof parsed?.isp_user !== 'string' || typeof parsed.isp_pass !== 'string'
-      || typeof parsed.notes !== 'string') throw new VaultError('corrupt');
-    return { isp_user: parsed.isp_user, isp_pass: parsed.isp_pass, notes: parsed.notes };
+    if (!parsed || typeof parsed !== 'object') throw new Error('invalid payload');
+    return {
+      isp_user: String(parsed.isp_user ?? ''),
+      isp_pass: String(parsed.isp_pass ?? ''),
+      notes: String(parsed.notes ?? ''),
+    };
   } catch {
     throw new VaultError('corrupt');
   }
 }
 
-export async function changeVaultPassword(
-  oldPassword: string, newPassword: string | VaultSession, expected: string, active = () => true,
-): Promise<string> {
-  const data = await loadVault(oldPassword, expected);
-  return saveVault(newPassword, data, expected, active);
+export async function changeVaultPassword(oldPassword: string, newPassword: string): Promise<void> {
+  const data = await loadVault(oldPassword);
+  await saveVault(newPassword, data);
 }
 
 export function exportVaultBackup(): string | null {
@@ -357,25 +349,32 @@ export function exportVaultBackup(): string | null {
   }
 }
 
-// Validate in memory. Commit only after the user approves the verified file.
-export async function importVaultBackup(
-  raw: string, password: string, confirm: () => boolean, active = () => true,
-): Promise<boolean> {
-  const previous = localStorage.getItem(VAULT_KEY);
-  const candidate = raw.trim();
-  await decodeVault(candidate, password);
-  if (!confirm()) return false;
-  await commitVault(previous, candidate, active);
-  return true;
+export function importVaultBackup(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!isValidVaultPayload(trimmed)) return false;
+  try {
+    const existing = localStorage.getItem(VAULT_KEY);
+    if (existing) {
+      localStorage.setItem(VAULT_BACKUP_KEY, existing);
+    }
+    localStorage.setItem(VAULT_KEY, trimmed);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
-export function hasLegacyBackup(): boolean {
-  try { return localStorage.getItem(VAULT_BACKUP_KEY) !== null; }
-  catch { return false; }
-}
-
-export async function resetVault(expected = vaultRevision(), active = () => true): Promise<void> {
-  await commitVault(expected, null, active);
+export function resetVault(): void {
+  try {
+    const existing = localStorage.getItem(VAULT_KEY);
+    if (existing) {
+      // Keep only the single latest backup instead of accumulating unbounded keys
+      localStorage.setItem(VAULT_BACKUP_KEY, existing);
+    }
+    localStorage.removeItem(VAULT_KEY);
+  } catch {
+    // Ignore storage errors
+  }
 }
 
 export function emptyVault(): VaultData {

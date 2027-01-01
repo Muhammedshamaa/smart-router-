@@ -173,12 +173,6 @@ export function NeoField({
 }: FieldProps) {
   const [reveal, setReveal] = useState(false);
   const isPassword = type === 'password';
-  useEffect(() => {
-    if (!reveal) return;
-    const timer = window.setTimeout(() => setReveal(false), 10_000);
-    return () => window.clearTimeout(timer);
-  }, [reveal]);
-  useEffect(() => { if (!value) setReveal(false); }, [value]);
   const resolvedType = isPassword ? (reveal ? 'text' : 'password') : type;
 
   return (
@@ -193,11 +187,7 @@ export function NeoField({
           </span>
         )}
         <input
-          aria-label={label}
           type={resolvedType}
-          autoComplete="off"
-          autoCapitalize="none"
-          spellCheck={false}
           inputMode={inputMode}
           value={value}
           onChange={(e) => onChange(e.target.value)}
@@ -231,7 +221,6 @@ export function NeoField({
 }
 
 interface SwitchProps {
-  label: string;
   checked: boolean;
   onChange: (next: boolean) => void;
   disabled?: boolean;
@@ -239,7 +228,6 @@ interface SwitchProps {
 }
 
 export function NeoSwitch({
-  label,
   checked,
   onChange,
   disabled = false,
@@ -249,7 +237,6 @@ export function NeoSwitch({
     <button
       type="button"
       role="switch"
-      aria-label={label}
       aria-checked={checked}
       disabled={disabled}
       onClick={() => onChange(!checked)}
@@ -336,7 +323,7 @@ export function ConfirmDialog({
           </button>
           <NeoButton
             onClick={onConfirm}
-            bg={danger ? '#af2047' : COLORS.MINT}
+            bg={danger ? COLORS.CORAL : COLORS.MINT}
             fg={danger ? '#ffffff' : COLORS.INK}
           >
             {confirmLabel}
@@ -379,7 +366,7 @@ export function ToastBanner({ toast }: { toast: ToastItem | null }) {
   const palette = {
     ok: { bg: 'rgba(66, 214, 173, 0.78)', fg: '#0e241d' },
     warn: { bg: 'rgba(255, 224, 142, 0.86)', fg: '#2b2209' },
-    err: { bg: '#af2047', fg: '#ffffff' },
+    err: { bg: 'rgba(235, 72, 108, 0.9)', fg: '#ffffff' },
     info: { bg: 'rgba(114, 206, 245, 0.82)', fg: '#0c2338' },
   }[toast.kind];
 
