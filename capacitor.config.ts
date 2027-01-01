@@ -1,6 +1,6 @@
 const config = {
   appId: 'com.smartrouter.manager',
-  appName: 'مدير الراوتر الذكي',
+  appName: 'Smart Router Manager',
   webDir: 'dist',
   server: {
     androidScheme: 'http',

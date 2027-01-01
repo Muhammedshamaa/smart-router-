@@ -18,8 +18,8 @@ export default defineConfig({
       ],
       manifest: {
         id: '/',
-        name: 'مدير الراوتر الذكي',
-        short_name: 'مدير الراوتر',
+        name: 'Smart Router Manager',
+        short_name: 'Smart Router',
         description: 'تحكم في الراوتر من موبايلك بسهولة - Control your router from your phone',
         theme_color: '#eef5fb',
         background_color: '#eef5fb',
