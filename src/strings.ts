@@ -70,6 +70,8 @@ export const TRANSLATIONS = {
     block: 'حظر الجهاز',
     unblock: 'فك الحظر',
     block_title: 'حظر الجهاز؟',
+    block_self_check:
+      'تأكد إن ده مش موبايلك: قارن {ip} بعنوان الـ IP في إعدادات الواي فاي.',
     block_body:
       'الجهاز «{name}» هيفقد الإنترنت لحد ما تفك الحظر. الحظر بيغيّر إعدادات الجدار الناري في الراوتر.',
     cant_block_self: 'ما ينفعش تحظر الجهاز اللي بتستخدمه دلوقتي.',
@@ -295,6 +297,8 @@ export const TRANSLATIONS = {
     block: 'Block device',
     unblock: 'Unblock',
     block_title: 'Block this device?',
+    block_self_check:
+      'Make sure this is not your phone: compare {ip} with the IP in your Wi-Fi settings.',
     block_body:
       '"{name}" will lose internet access until you unblock it. Blocking changes the router\'s firewall settings.',
     cant_block_self: 'You cannot block the device you are using right now.',

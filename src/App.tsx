@@ -482,7 +482,8 @@ export function App() {
       }
     });
     setDb(updated);
-    setMyIp(getLocalIp());
+    // The phone's real LAN IP is not available here; never guess it for a real router.
+    setMyIp(drv.simulated ? getLocalIp() : '');
     setLoginMessage(null);
     setRouter(drv);
     await loadTab(drv, 0, true);
@@ -605,7 +606,9 @@ export function App() {
     } else {
       setConfirmState({
         title: t('block_title'),
-        body: t('block_body', { name }),
+        body: router.simulated
+          ? t('block_body', { name })
+          : `${t('block_body', { name })}\n${t('block_self_check', { ip: db.devices[mac]?.ip || '-' })}`,
         danger: true,
         onConfirm: apply,
       });

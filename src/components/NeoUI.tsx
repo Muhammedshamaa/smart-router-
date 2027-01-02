@@ -312,7 +312,7 @@ export function ConfirmDialog({
         onClick={(e) => e.stopPropagation()}
       >
         <h3 className="text-[17px] font-bold text-[#14213d]">{title}</h3>
-        <p className="text-[14px] text-[#2c3f59] leading-relaxed">{body}</p>
+        <p className="text-[14px] text-[#2c3f59] leading-relaxed whitespace-pre-line">{body}</p>
         <div className="flex items-center justify-end gap-2.5 mt-2">
           <button
             type="button"

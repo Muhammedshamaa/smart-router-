@@ -18,7 +18,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '22'
           cache: 'npm'
 
       - name: Setup Java 21
@@ -27,8 +27,10 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Install ImageMagick
-        run: sudo apt-get update && sudo apt-get install -y imagemagick
+      - name: Install ImageMagick for guaranteed native icon generation
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq imagemagick
 
       - name: Install dependencies and build web app
         run: |
@@ -38,51 +40,81 @@ jobs:
       - name: Initialize Capacitor and add Android platform
         run: |
           rm -rf android
-          npm install @capacitor/core @capacitor/cli @capacitor/android --legacy-peer-deps
+          npm install --no-save --legacy-peer-deps @capacitor/core@latest @capacitor/cli@latest @capacitor/android@latest
           npx cap add android
           npx cap sync android
 
-      - name: Generate app icons and splash screen
+      - name: Force-replace ALL Android launcher icons and splash screens
         run: |
-          if [ -f "resources/icon.png" ] && [ -f "resources/icon-background.png" ]; then
-            rm -rf android/app/src/main/res/mipmap-*/*.png
-            mkdir -p android/app/src/main/res/mipmap-mdpi \
-                     android/app/src/main/res/mipmap-hdpi \
-                     android/app/src/main/res/mipmap-xhdpi \
-                     android/app/src/main/res/mipmap-xxhdpi \
-                     android/app/src/main/res/mipmap-xxxhdpi
+          RES="android/app/src/main/res"
+          SRC_ICON="resources/icon.png"
+          SRC_BG="resources/icon-background.png"
+          SRC_SPLASH="resources/splash.png"
 
-            # Generate square, round, and adaptive icons
-            convert resources/icon.png -resize 48x48 android/app/src/main/res/mipmap-mdpi/ic_launcher.png
-            convert resources/icon.png -resize 72x72 android/app/src/main/res/mipmap-hdpi/ic_launcher.png
-            convert resources/icon.png -resize 96x96 android/app/src/main/res/mipmap-xhdpi/ic_launcher.png
-            convert resources/icon.png -resize 144x144 android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png
-            convert resources/icon.png -resize 192x192 android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+          test -s "$SRC_ICON"
+          test -s "$SRC_BG"
 
-            cp android/app/src/main/res/mipmap-mdpi/ic_launcher.png android/app/src/main/res/mipmap-mdpi/ic_launcher_round.png
-            cp android/app/src/main/res/mipmap-hdpi/ic_launcher.png android/app/src/main/res/mipmap-hdpi/ic_launcher_round.png
-            cp android/app/src/main/res/mipmap-xhdpi/ic_launcher.png android/app/src/main/res/mipmap-xhdpi/ic_launcher_round.png
-            cp android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png android/app/src/main/res/mipmap-xxhdpi/ic_launcher_round.png
-            cp android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png
+          # Remove ALL default Capacitor vector/png/webp launcher icons so nothing can override ours
+          rm -f "$RES"/drawable/ic_launcher*.xml "$RES"/drawable-v24/ic_launcher*.xml
+          rm -f "$RES"/drawable/ic_launcher*.png "$RES"/drawable-v24/ic_launcher*.png
+          rm -f "$RES"/mipmap-*/ic_launcher*.png "$RES"/mipmap-*/ic_launcher*.webp
+          rm -f "$RES"/mipmap-anydpi-v26/ic_launcher*.xml
+          rm -f "$RES"/values/ic_launcher_background.xml
 
-            cp android/app/src/main/res/mipmap-mdpi/ic_launcher.png android/app/src/main/res/mipmap-mdpi/ic_launcher_foreground.png
-            cp android/app/src/main/res/mipmap-hdpi/ic_launcher.png android/app/src/main/res/mipmap-hdpi/ic_launcher_foreground.png
-            cp android/app/src/main/res/mipmap-xhdpi/ic_launcher.png android/app/src/main/res/mipmap-xhdpi/ic_launcher_foreground.png
-            cp android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png android/app/src/main/res/mipmap-xxhdpi/ic_launcher_foreground.png
-            cp android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png
+          # Helper to generate legacy square, circular round, adaptive fg & bg for every density
+          gen_icon() {
+            local dir="$1"
+            local legacy="$2"
+            local adaptive="$3"
+            mkdir -p "$RES/$dir"
 
-            convert resources/icon-background.png -resize 108x108 android/app/src/main/res/mipmap-mdpi/ic_launcher_background.png
-            convert resources/icon-background.png -resize 162x162 android/app/src/main/res/mipmap-hdpi/ic_launcher_background.png
-            convert resources/icon-background.png -resize 216x216 android/app/src/main/res/mipmap-xhdpi/ic_launcher_background.png
-            convert resources/icon-background.png -resize 324x324 android/app/src/main/res/mipmap-xxhdpi/ic_launcher_background.png
-            convert resources/icon-background.png -resize 432x432 android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_background.png
+            # Legacy launcher icon (subtle rounded corners)
+            convert "$SRC_ICON" -resize "${legacy}x${legacy}" \
+              \( -size "${legacy}x${legacy}" xc:none -fill white -draw "roundrectangle 0,0,$((legacy-1)),$((legacy-1)),$((legacy/5)),$((legacy/5))" \) \
+              -alpha set -compose DstIn -composite "$RES/$dir/ic_launcher.png"
+
+            # Circular round launcher icon
+            convert "$SRC_ICON" -resize "${legacy}x${legacy}" \
+              \( -size "${legacy}x${legacy}" xc:none -fill white -draw "circle $((legacy/2)),$((legacy/2)),$((legacy/2)),0" \) \
+              -alpha set -compose DstIn -composite "$RES/$dir/ic_launcher_round.png"
+
+            # Adaptive foreground & background (108dp canvas, full-bleed so no square edge shows)
+            convert "$SRC_ICON" -resize "${adaptive}x${adaptive}" "$RES/$dir/ic_launcher_foreground.png"
+            convert "$SRC_BG" -resize "${adaptive}x${adaptive}" "$RES/$dir/ic_launcher_background.png"
+          }
+
+          gen_icon mipmap-mdpi 48 108
+          gen_icon mipmap-hdpi 72 162
+          gen_icon mipmap-xhdpi 96 216
+          gen_icon mipmap-xxhdpi 144 324
+          gen_icon mipmap-xxxhdpi 192 432
+
+          # Write adaptive icon XML referencing ONLY our generated mipmaps
+          mkdir -p "$RES/mipmap-anydpi-v26"
+          cat <<'EOF' > "$RES/mipmap-anydpi-v26/ic_launcher.xml"
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@mipmap/ic_launcher_background" />
+              <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+          </adaptive-icon>
+          EOF
+          cp "$RES/mipmap-anydpi-v26/ic_launcher.xml" "$RES/mipmap-anydpi-v26/ic_launcher_round.xml"
+
+          # Also replace splash screen drawables if splash.png exists
+          if [ -s "$SRC_SPLASH" ]; then
+            mkdir -p "$RES/drawable"
+            convert "$SRC_SPLASH" -resize 1080x1920^ -gravity center -extent 1080x1920 "$RES/drawable/splash.png"
           fi
-          if [ -f "resources/splash.png" ]; then
-            mkdir -p android/app/src/main/res/drawable
-            cp resources/splash.png android/app/src/main/res/drawable/splash.png
-          fi
 
-      - name: Configure cleartext LAN HTTP and safe system bar spacing
+          # Hard-verify our icons replaced the defaults
+          echo "=== Generated launcher icons ==="
+          ls -lh "$RES"/mipmap-xxxhdpi/ "$RES"/mipmap-anydpi-v26/
+          test -s "$RES/mipmap-xxxhdpi/ic_launcher.png"
+          test -s "$RES/mipmap-xxxhdpi/ic_launcher_foreground.png"
+          test -s "$RES/mipmap-xxxhdpi/ic_launcher_background.png"
+          test -s "$RES/mipmap-anydpi-v26/ic_launcher.xml"
+
+      - name: Configure cleartext LAN HTTP, English app name, and safe system bars
         run: |
           mkdir -p android/app/src/main/res/xml
           cat <<'EOF' > android/app/src/main/res/xml/network_security_config.xml
@@ -95,6 +127,7 @@ jobs:
             </base-config>
           </network-security-config>
           EOF
+
           node -e '
             const fs = require("fs");
             const manifestPath = "android/app/src/main/AndroidManifest.xml";
@@ -102,9 +135,11 @@ jobs:
               let manifest = fs.readFileSync(manifestPath, "utf8");
               manifest = manifest.replace(/\s*android:usesCleartextTraffic="[^"]*"/g, "");
               manifest = manifest.replace(/\s*android:networkSecurityConfig="[^"]*"/g, "");
+              manifest = manifest.replace(/\s*android:icon="[^"]*"/g, "");
+              manifest = manifest.replace(/\s*android:roundIcon="[^"]*"/g, "");
               manifest = manifest.replace(
                 /<application(\s|>)/,
-                "<application android:usesCleartextTraffic=\"true\" android:networkSecurityConfig=\"@xml/network_security_config\"$1"
+                "<application\n        android:usesCleartextTraffic=\"true\"\n        android:networkSecurityConfig=\"@xml/network_security_config\"\n        android:icon=\"@mipmap/ic_launcher\"\n        android:roundIcon=\"@mipmap/ic_launcher_round\"$1"
               );
               fs.writeFileSync(manifestPath, manifest);
             }
@@ -120,7 +155,7 @@ jobs:
               let styles = fs.readFileSync(stylesPath, "utf8");
               if (!styles.includes("windowOptOutEdgeToEdgeEnforcement")) {
                 styles = styles.replace(
-                  "</style>",
+                  /<\/style>/g,
                   "    <item name=\"android:windowOptOutEdgeToEdgeEnforcement\">true</item>\n    </style>"
                 );
               }
@@ -130,7 +165,9 @@ jobs:
 
       - name: Build Debug APK
         working-directory: android
-        run: ./gradlew assembleDebug --stacktrace
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --stacktrace
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
